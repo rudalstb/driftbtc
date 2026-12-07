@@ -80,7 +80,7 @@
       <button class="ghost" id="refresh">새로고침</button>
       <button class="ghost" id="logout">로그아웃</button>
     </div>
-    <p class="muted small">30초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
+    <p class="muted small">5초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
   </section>
 </main>
 
@@ -184,7 +184,7 @@ $("login").addEventListener("submit", async (e) => {
 
 $("refresh").addEventListener("click", load);
 $("logout").addEventListener("click", () => { setToken(""); showLogin("로그아웃했어요."); });
-setInterval(() => { if (!document.hidden && !$("view").hidden) load(); }, 30000);
+setInterval(() => { if (!document.hidden && !$("view").hidden) load(); }, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && token()) load(); });
 
 load();
