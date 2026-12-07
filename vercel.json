@@ -3,9 +3,23 @@
   "regions": [
     "icn1"
   ],
+  "routes": [
+    {
+      "src": "/acct/(.*)",
+      "status": 404,
+      "headers": {
+        "X-Robots-Tag": "noindex, nofollow"
+      }
+    }
+  ],
   "functions": {
     "api/positions.js": {
-      "maxDuration": 10
+      "maxDuration": 10,
+      "includeFiles": "acct/data/trades.json"
+    },
+    "api/acct.js": {
+      "maxDuration": 10,
+      "includeFiles": "acct/data/*.json"
     },
     "api/flows.js": {
       "maxDuration": 60

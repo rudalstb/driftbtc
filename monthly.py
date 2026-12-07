@@ -102,7 +102,8 @@ def score_signals(ym: str) -> dict:
 
 def trades_month(ym: str) -> dict | None:
     try:
-        t = pd.DataFrame(json.loads((SITE / "data" / "trades.json").read_text(encoding="utf-8"))["trades"])
+        # 보관본은 공개 사이트(site/) 밖 acct/data/ 에 있다 (2026-12-07 공개 차단). 저장소에 함께 커밋된다
+        t = pd.DataFrame(json.loads((ROOT / "acct" / "data" / "trades.json").read_text(encoding="utf-8"))["trades"])
     except Exception:
         return None
     if t.empty:

@@ -2,13 +2,14 @@
 //
 //   POST {action:"login", password}            → 30일짜리 출입증(token). 비밀번호는 Vercel 환경 변수 WALLET_PASSWORD
 //   GET  ?data=1  (Authorization: Bearer 출입증) → 총 자산·사용 가능·미실현 손익·포지션·최근 청산 기록
-//   GET  ?history=all (같은 출입증)              → 최근 90일 청산 기록 전체 (기록 보관용)
+//   GET  ?history=all (같은 출입증)              → 청산 기록 전체: 최근 90일(비트겟) + 보관본의 옛 기록
 //
 // 비공개 페이지는 https://btc.rudals.app/account/ 이다. 사이트 어디에도 링크하지 않고 noindex 로 둔다.
 // 비트겟 키는 여전히 Vercel 환경 변수에만 있고(lib/bitget-env.js), 응답에 키는 들어가지 않는다.
 import worker from "../worker/positions.js";
 import { env } from "../lib/bitget-env.js";
 import { redisConfig, redis } from "../lib/redis.js";
+import { mergeArchivedHistory } from "../lib/acct-data.js";
 import { bearer, validToken, passwordOk, configured, makeToken, clientIp, sha, json, headers } from "../lib/positions-auth.js";
 
 const MAX_FAILS = 5, LOCK_SEC = 15 * 60;
@@ -48,10 +49,13 @@ export async function GET(request) {
   if (!validToken(bearer(request))) return json({ error: "login" }, 401);
 
   const url = new URL(request.url);
+  const all = url.searchParams.get("history") === "all";
   try {
-    const target = "https://btc.rudals.app/__account" + (url.searchParams.get("history") === "all" ? "?history=all" : "");
+    const target = "https://btc.rudals.app/__account" + (all ? "?history=all" : "");
     const res = await worker.fetch(new Request(target, { headers: { origin: "https://btc.rudals.app" } }), env());
     const text = await res.text();
+    // 90일 밖 옛 기록은 보관본(acct/data/)에만 있어서 여기서 합쳐 준다 (비공개 페이지·보관 스크립트가 이걸 쓴다)
+    if (all && res.ok) return new Response(mergeArchivedHistory(text), { status: 200, headers: headers() });
     return new Response(text, { status: res.status, headers: headers() });
   } catch (e) {
     return json({ error: "계좌를 불러오지 못했어요: " + (e.message || e) }, 502);
