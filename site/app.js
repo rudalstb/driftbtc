@@ -270,7 +270,6 @@ function rerenderAll() {
     render();
     renderTables();
   }
-  window.renderAnalysis?.(); // 통화가 바뀌면 분석 금액도 다시
   renderKimp();
   renderEth();
   syncCalcInput();

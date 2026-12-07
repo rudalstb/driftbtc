@@ -144,16 +144,6 @@ function diagnose(a) {
   return out;
 }
 
-// 운영자 계좌(비트겟 기록)용
-function renderAnalysis() {
-  if (!$("mp-analysis")) return;
-  const list = mergedTrades().filter((t) => t.closed && t.opened && t.net != null);
-  const a = renderAnalysisInto(list, { box: "mp-analysis", since: "mp-analysis-since", chart: "ana-chart", seed: window.OPERATOR?.seed });
-  if (!a) return;
-  window.lastAnalysis = a;
-  renderOperatorNote(a);
-}
-
 // 청산 기록 목록 → 분석 화면. ids: { box, since, chart, seed }. 방문자가 올린 파일(csvtrades.js)도 같은 함수를 쓴다
 function renderAnalysisInto(list, ids) {
   const el = $(ids.box);
@@ -202,22 +192,6 @@ function renderAnalysisInto(list, ids) {
   return a;
 }
 
-// 운영자 본인용 참고 한 줄: 지금 시간대·지금 관점 방향이 운영자의 약점인지 (공용 신호등과는 분리)
-function renderOperatorNote(a) {
-  const el = $("mp-operator-note");
-  if (!el) return;
-  const notes = [];
-  const h = new Date(Date.now() + KST).getUTCHours();
-  const band = a.byHour.find((g) => { const m = g.name.match(/(\d+)~(\d+)시/); return m && h >= Number(m[1]) && h < Number(m[2]); });
-  const bandNet = band ? sum(band.list, (t) => t.net) : 0;
-  if (band && band.list.length >= 5 && bandNet < 0) notes.push(`지금은 <b>${band.name}</b> — 운영자가 이 시간대 진입으로 ${money(bandNet)} 잃은 약점 시간대`);
-  const cur = typeof report !== "undefined" ? report?.signals?.[freq]?.current?.signal : null;
-  const sideG = cur ? a.bySide.find((g) => g.name === (cur === "long" ? "롱" : "숏")) : null;
-  const sideNet = sideG ? sum(sideG.list, (t) => t.net) : 0;
-  if (sideG && sideG.list.length >= 5 && sideNet < 0) notes.push(`지금 ${UNIT[freq]} 관점은 <b>${sideG.name}</b> — 운영자가 ${sideG.name}에서 ${money(sideNet)} 잃은 방향`);
-  el.innerHTML = notes.length ? `🧑‍💻 운영자 참고: ${notes.join(" · ")} → 운영자는 수량 절반 규칙 적용 중` : "";
-}
-
 function drawCurve(a, canvasId) {
   const pts = [{ t: a.curve[0].t - 1, v: 0 }, ...a.curve];
   const inDd = (p) => a.mddFrom != null && p.t >= a.mddFrom && p.t <= a.mddTo;
@@ -244,5 +218,4 @@ function drawCurve(a, canvasId) {
   anaCharts[canvasId] = new Chart($(canvasId), { type: "line", data, options: opts });
 }
 
-window.renderAnalysis = renderAnalysis;
 window.renderAnalysisInto = renderAnalysisInto;

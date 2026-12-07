@@ -15,11 +15,6 @@
   document.head.appendChild(s);
 })();
 
-// 운영자 시드·출금 기록 (달러). 출금이 늘면 withdrawn 숫자만 바꾸면 된다
-// 총 수익 = 누적 출금 + 현재 자산 − 시드
-// autoFlows: true 로 켜면 비트겟 입출금 기록으로 누적 입금·출금을 자동 집계하고, since(날짜) 이후 기록만 센다
-window.OPERATOR = { seed: 1700, withdrawn: 3888, autoFlows: true, since: "2026-06-03" }; // 2026-06-03 $1,725.85 입금부터 비트겟 기록으로 자동 집계 (seed·withdrawn 은 기록을 못 받을 때만 씀)
-
 // 방문자 수 집계 주소 (Vercel 서버리스 함수, api/visit.js). 저장소(Upstash Redis)를 연결하기 전에는 표시되지 않는다
 window.VISIT_URL = "https://driftbtc.vercel.app/api/visit";
 
