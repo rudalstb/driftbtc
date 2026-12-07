@@ -17,6 +17,11 @@
   form#login .say-btn { margin-top: 8px; }
   .page-foot { display: flex; align-items: center; gap: 4px; }
   .page-foot .rk-clear { margin-top: 0; }
+  /* 제목 줄 오른쪽: 다음 갱신까지 남은 초 + 마지막 갱신 시각 (한 줄, 모바일에서도 작게) */
+  .head-status { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .head-status .sep { color: var(--border); }
+  #next-refresh { font-weight: 600; }
+  #next-refresh.flash { color: var(--up); transition: color 0.15s ease; }
 </style>
 </head>
 <body>
@@ -33,7 +38,7 @@
     <section class="card mypos" id="mypos">
       <div class="game-head">
         <h2>💼 실전 계좌 <span class="exp live-tag">● 실시간</span></h2>
-        <span class="muted small" id="mp-updated"></span>
+        <span class="muted small head-status"><span id="next-refresh">⏱ 5초 후 갱신</span><span class="sep">·</span><span id="mp-updated"></span></span>
       </div>
       <div class="seed-box" id="mp-seed" hidden></div>
       <div class="mp-stats">
@@ -102,6 +107,12 @@ const setToken = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.
 
 let lastPosData = null, posUpdated = 0, recentHistory = [], hist90 = [], archive = { since: null, trades: [] }, flowsData = null, histDays = 7, tradesLoaded = false;
 
+// ⏱ 자동 갱신 주기 — 화면의 카운트다운과 실제 폴링이 이 값 하나를 같이 쓴다
+const POLL_MS = 5000;
+const TICK_MS = 1000;
+let nextPollAt = Date.now() + POLL_MS;
+let flashUntil = 0;
+
 // ── 불러오기: 5초마다(화면이 보일 때만) 새로 받는다. 원래 탭과 같은 방식
 async function load() {
   const t = token();
@@ -112,12 +123,13 @@ async function load() {
     d = await r.json();
   } catch (e) {
     $("mp-updated").textContent = "연결 실패, 다시 시도 중…";
-    return;
+    return false;
   }
-  if (r.status === 401) { setToken(""); return showLogin(d.error === "login" ? "다시 로그인해 주세요." : ""); }
-  if (!r.ok || d.error) { $("mp-updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return; }
+  if (r.status === 401) { setToken(""); showLogin(d.error === "login" ? "다시 로그인해 주세요." : ""); return false; }
+  if (!r.ok || d.error) { $("mp-updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return false; }
   renderPositions(d);
   if (!tradesLoaded) { tradesLoaded = true; loadTrades(); }
+  return true;
 }
 
 // 📊 계좌·포지션·청산 기록 그리기 (원래 app.js 의 renderPositions 에서 카피 포지션 부분만 뺀 것)
@@ -392,7 +404,7 @@ $("login").addEventListener("submit", async (e) => {
     setToken(d.token);
     $("pw").value = "";
     tradesLoaded = false;
-    await load();
+    await refreshNow();
   } catch (err) {
     $("login-msg").textContent = "연결하지 못했어요. 잠시 뒤 다시 해 주세요.";
   } finally {
@@ -400,20 +412,54 @@ $("login").addEventListener("submit", async (e) => {
   }
 });
 
-$("refresh").addEventListener("click", load);
+$("refresh").addEventListener("click", refreshNow);
 $("logout").addEventListener("click", () => { setToken(""); showLogin("로그아웃했어요."); });
 
-// 1초마다 '몇 초 전 업데이트' (원래 탭과 같다)
+// ⏱ 다음 갱신까지 남은 초: 실제 폴링과 같은 타이머로 센다 (숫자와 동작이 어긋나지 않게)
+function paintCountdown() {
+  const el = $("next-refresh");
+  if (!el) return;
+  if (document.hidden) { el.textContent = "⏸ 일시정지"; el.classList.remove("flash"); return; }
+  const now = Date.now();
+  if (now < flashUntil) { el.textContent = "✓ 갱신됨"; el.classList.add("flash"); return; }
+  el.classList.remove("flash");
+  const left = Math.max(0, Math.ceil((nextPollAt - now) / 1000));
+  el.textContent = `⏱ ${left}초 후 갱신`;
+}
+
+// 갱신 한 번: 받는 동안 '갱신 중', 다 받으면 잠깐 '갱신됨' 뒤에 5초부터 다시 센다
+let pollBusy = false;
+async function refreshNow() {
+  if (!token()) { showLogin(); return; }
+  if (pollBusy) return;
+  pollBusy = true;
+  flashUntil = 0;
+  const el = $("next-refresh");
+  if (el) { el.textContent = "⏱ 갱신 중…"; el.classList.remove("flash"); }
+  const ok = await load();
+  nextPollAt = Date.now() + POLL_MS; // 다음 갱신 시각은 '이번 갱신이 끝난 때'부터
+  if (ok) flashUntil = Date.now() + 800;
+  pollBusy = false;
+  paintCountdown();
+}
+
+// 1초마다: '몇 초 전 업데이트' + 카운트다운, 0초가 되면 그때 실제로 새로 받는다
 setInterval(() => {
   if (posUpdated) $("mp-updated").textContent = `${Math.max(0, Math.round((Date.now() - posUpdated) / 1000))}초 전 업데이트`;
-}, 1000);
-// 5초마다 자동 갱신, 화면이 꺼져 있으면 쉰다. 다시 보이면 바로 받는다
-setInterval(() => { if (!document.hidden && token()) load(); }, 5000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && token()) load(); });
+  if (document.hidden || pollBusy) { paintCountdown(); return; }
+  if (token() && Date.now() >= nextPollAt) { refreshNow(); return; }
+  paintCountdown();
+}, TICK_MS);
+// 화면이 다시 보이면 바로 받고 카운트다운도 다시 센다
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && token()) refreshNow();
+  paintCountdown();
+});
 // 10분마다 청산 기록 (원래 탭은 data/trades.json 을 10분마다 다시 받았다)
 setInterval(() => { if (!document.hidden && token()) loadTrades(); }, 10 * 60 * 1000);
 
-load();
+// 첫 화면: 로그인돼 있으면 바로 한 번 받고 카운트다운을 시작한다
+refreshNow();
 </script>
 </body>
 </html>
