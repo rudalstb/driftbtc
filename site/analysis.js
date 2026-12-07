@@ -1,6 +1,6 @@
-// 🔍 운영자 매매 분석: 90일 청산 기록(data/trades.json + 실시간 최근 기록)으로
+// 🔍 매매 분석: 청산 기록(data/trades.json 형식 · 방문자가 올린 파일)으로
 // 누적 손익 곡선·최대 낙폭·손익비·요일/시간대·보유 시간·수수료 비중을 계산해 "어디서 돈이 새는지" 보여준다.
-// app.js 뒤에 로드되며 그쪽의 $, money, signed, pct, css, mergedTrades 를 그대로 쓴다.
+// app.js 뒤에 로드되며 그쪽의 $, money, signed, pct, css 를 그대로 쓴다.
 
 const anaCharts = {}; // 캔버스 id 별 차트 (운영자용·방문자용 두 군데서 쓴다)
 const KST = 9 * 3600 * 1000;
