@@ -48,8 +48,12 @@ export async function GET(request) {
   if (!validToken(bearer(request))) return json({ error: "login" }, 401);
 
   const url = new URL(request.url);
-  const target = "https://btc.rudals.app/__account" + (url.searchParams.get("history") === "all" ? "?history=all" : "");
-  const res = await worker.fetch(new Request(target, { headers: { origin: "https://btc.rudals.app" } }), env());
-  const text = await res.text();
-  return new Response(text, { status: res.status, headers: headers() });
+  try {
+    const target = "https://btc.rudals.app/__account" + (url.searchParams.get("history") === "all" ? "?history=all" : "");
+    const res = await worker.fetch(new Request(target, { headers: { origin: "https://btc.rudals.app" } }), env());
+    const text = await res.text();
+    return new Response(text, { status: res.status, headers: headers() });
+  } catch (e) {
+    return json({ error: "계좌를 불러오지 못했어요: " + (e.message || e) }, 502);
+  }
 }
