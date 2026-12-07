@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
+Disallow: /account/
 Sitemap: https://btc.rudals.app/sitemap.xml

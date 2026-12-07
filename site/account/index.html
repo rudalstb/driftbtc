@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d1117">
+<title>계좌 · 비공개</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --up:#3fb950; --down:#f85149; --accent:#58a6ff; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --card:#fff; --border:#d0d7de; --fg:#1f2328; --muted:#656d76; --up:#1a7f37; --down:#cf222e; --accent:#0969da; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:16px; margin:26px 0 10px; }
+  .muted { color:var(--muted); }
+  .small { font-size:13px; }
+  .tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 14px; }
+  .label { color:var(--muted); font-size:12px; }
+  .val { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  .wrap { overflow-x:auto; background:var(--card); border:1px solid var(--border); border-radius:12px; }
+  th, td { padding:8px 10px; text-align:right; white-space:nowrap; font-size:13px; border-bottom:1px solid var(--border); }
+  th:first-child, td:first-child { text-align:left; }
+  thead th { color:var(--muted); font-weight:600; font-size:12px; }
+  tbody tr:last-child td { border-bottom:0; }
+  .pos { color:var(--up); } .neg { color:var(--down); }
+  .cards { display:none; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .card .head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .card .grid { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; margin-top:6px; font-size:13px; }
+  .card .grid span { color:var(--muted); margin-right:6px; }
+  form { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; max-width:420px; }
+  input { width:100%; padding:11px 12px; margin:10px 0; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--fg); font-size:15px; }
+  button { padding:10px 16px; border-radius:8px; border:1px solid var(--border); background:var(--accent); color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--fg); }
+  .row { display:flex; gap:8px; margin-top:20px; }
+  .warn { color:var(--down); }
+  @media (max-width: 640px) {
+    .tiles { grid-template-columns:1fr; }
+    .wrap { display:none; }
+    .cards { display:block; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🔒 내 계좌</h1>
+    <span class="muted small" id="updated"></span>
+  </header>
+
+  <form id="login" hidden>
+    <p class="muted small" style="margin:0">비공개 페이지예요. 비밀번호를 넣으면 비트겟 계좌·포지션·청산가가 보여요.</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
+    <button type="submit" id="login-btn">보기</button>
+    <p class="warn small" id="login-msg" style="margin:8px 0 0"></p>
+  </form>
+
+  <section id="view" hidden>
+    <div class="tiles">
+      <div class="tile"><div class="label">총 자산</div><div class="val" id="equity">—</div></div>
+      <div class="tile"><div class="label">사용 가능</div><div class="val" id="available">—</div></div>
+      <div class="tile"><div class="label">미실현 손익</div><div class="val" id="upnl">—</div></div>
+    </div>
+
+    <h2>내 포지션 <span class="muted small" id="pos-sum"></span></h2>
+    <div class="wrap"><table id="pos"></table></div>
+    <div class="cards" id="pos-m"></div>
+
+    <h2>최근 청산 기록 <span class="muted small" id="hist-sum"></span></h2>
+    <div class="wrap"><table id="hist"></table></div>
+    <div class="cards" id="hist-m"></div>
+
+    <div class="row">
+      <button class="ghost" id="refresh">새로고침</button>
+      <button class="ghost" id="logout">로그아웃</button>
+    </div>
+    <p class="muted small">30초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
+  </section>
+</main>
+
+<script>
+const API = "https://driftbtc.vercel.app/api/positions";
+const KEY = "driftbtc_acct_token";
+const $ = (id) => document.getElementById(id);
+const n2 = (v) => Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (v) => (v == null ? "—" : (v < 0 ? "-$" : "$") + n2(Math.abs(v)));
+const signed = (v) => (v == null ? "—" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : v < 0 ? "-" : ""}$${n2(Math.abs(v))}</span>`);
+const side = (s) => (s === "long" ? "롱" : "숏");
+const lev = (p) => `${p.leverage}x`;
+const mode = (m) => (m === "isolated" ? "격리" : m === "crossed" ? "교차" : "");
+const time = (ms) => (ms ? new Date(Number(ms)).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const token = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
+const setToken = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} };
+
+function showLogin(msg = "") {
+  $("view").hidden = true;
+  $("login").hidden = false;
+  $("login-msg").textContent = msg;
+  $("pw").focus();
+}
+
+async function load() {
+  const t = token();
+  if (!t) return showLogin();
+  let r, d;
+  try {
+    r = await fetch(API + "?data=1", { headers: { authorization: "Bearer " + t }, cache: "no-store" });
+    d = await r.json();
+  } catch (e) {
+    $("updated").textContent = "연결 실패, 다시 시도 중…";
+    return;
+  }
+  if (r.status === 401) { setToken(""); return showLogin(d.error === "login" ? "다시 로그인해 주세요." : ""); }
+  if (!r.ok || d.error) { $("updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return; }
+  render(d);
+}
+
+function render(d) {
+  $("login").hidden = true;
+  $("view").hidden = false;
+  const a = d.account || {};
+  $("equity").textContent = money(a.equity);
+  $("available").textContent = money(a.available);
+  $("upnl").innerHTML = signed(a.unrealized_pnl);
+  $("updated").textContent = d.updated ? time(d.updated) + " 기준" : "";
+
+  const pos = (d.positions || []).filter((p) => p.source !== "copy");
+  const upnl = pos.reduce((s, p) => s + (p.upnl || 0), 0);
+  $("pos-sum").innerHTML = pos.length ? `· ${pos.length}개 · 미실현 ${signed(upnl)}` : "· 없음";
+  $("pos").innerHTML = pos.length
+    ? `<thead><tr><th>종목</th><th>방향</th><th>레버리지</th><th>수량</th><th>진입가</th><th>현재가</th><th>청산가</th><th>증거금</th><th>손익</th><th>ROE</th><th>진입</th></tr></thead><tbody>` +
+      pos.map((p) => `<tr><td>${esc(p.symbol)}</td><td>${side(p.side)}</td><td>${lev(p)} ${mode(p.margin_mode)}</td>
+        <td>${esc(p.size)}</td><td>${n2(p.entry)}</td><td>${p.mark != null ? n2(p.mark) : "—"}</td><td>${p.liq ? n2(p.liq) : "—"}</td>
+        <td>${money(p.margin)}</td><td>${signed(p.upnl)}</td><td class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? (p.roe_pct >= 0 ? "+" : "") + n2(p.roe_pct) + "%" : "—"}</td>
+        <td>${time(p.opened)}</td></tr>`).join("") + `</tbody>`
+    : `<tbody><tr><td colspan="11" class="muted">지금은 포지션이 없어요 (관망 중)</td></tr></tbody>`;
+  $("pos-m").innerHTML = pos.length
+    ? pos.map((p) => `<div class="card"><div class="head"><div><b>${esc(p.symbol)}</b> ${side(p.side)} <span class="muted">${lev(p)} ${mode(p.margin_mode)}</span></div>
+        <div>${signed(p.upnl)}<div class="${p.roe_pct >= 0 ? "pos" : "neg"} small">${p.roe_pct != null ? (p.roe_pct >= 0 ? "+" : "") + n2(p.roe_pct) + "%" : ""}</div></div></div>
+        <div class="grid"><div><span>진입가</span>${n2(p.entry)}</div><div><span>현재가</span>${p.mark != null ? n2(p.mark) : "—"}</div>
+        <div><span>청산가</span>${p.liq ? n2(p.liq) : "—"}</div><div><span>증거금</span>${money(p.margin)}</div>
+        <div><span>수량</span>${esc(p.size)}</div><div><span>진입</span>${time(p.opened)}</div></div></div>`).join("")
+    : `<div class="card muted">지금은 포지션이 없어요 (관망 중)</div>`;
+
+  const hist = (d.history || []).filter((h) => h.closed).sort((x, y) => y.closed - x.closed);
+  const net = hist.reduce((s, h) => s + (h.net || 0), 0);
+  $("hist-sum").innerHTML = hist.length ? `· 최근 ${hist.length}건 · 순손익 ${signed(net)}` : "· 없음";
+  $("hist").innerHTML = hist.length
+    ? `<thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>청산가</th><th>수량</th><th>순손익</th><th>수수료·펀딩</th><th>청산</th></tr></thead><tbody>` +
+      hist.map((h) => `<tr><td>${esc(h.symbol)}</td><td>${side(h.side)}</td><td>${n2(h.entry)}</td><td>${h.exit != null ? n2(h.exit) : "—"}</td>
+        <td>${esc(h.size)}</td><td>${signed(h.net)}</td><td>${money(h.fees)}</td><td>${time(h.closed)}</td></tr>`).join("") + `</tbody>`
+    : `<tbody><tr><td colspan="8" class="muted">청산 기록이 없어요</td></tr></tbody>`;
+  $("hist-m").innerHTML = hist.length
+    ? hist.map((h) => `<div class="card"><div class="head"><div><b>${esc(h.symbol)}</b> ${side(h.side)} <span class="muted small">${n2(h.entry)} → ${h.exit != null ? n2(h.exit) : "—"}</span></div>
+        <div>${signed(h.net)}<div class="muted small">${time(h.closed)}</div></div></div></div>`).join("")
+    : `<div class="card muted">청산 기록이 없어요</div>`;
+}
+
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-btn");
+  btn.disabled = true;
+  $("login-msg").textContent = "";
+  try {
+    const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "login", password: $("pw").value }) });
+    const d = await r.json();
+    if (!r.ok || !d.token) { $("login-msg").textContent = d.error || "로그인하지 못했어요"; return; }
+    setToken(d.token);
+    $("pw").value = "";
+    await load();
+  } catch (err) {
+    $("login-msg").textContent = "연결하지 못했어요. 잠시 뒤 다시 해 주세요.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("refresh").addEventListener("click", load);
+$("logout").addEventListener("click", () => { setToken(""); showLogin("로그아웃했어요."); });
+setInterval(() => { if (!document.hidden && !$("view").hidden) load(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token()) load(); });
+
+load();
+</script>
+</body>
+</html>

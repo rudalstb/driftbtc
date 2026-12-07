@@ -3,9 +3,9 @@
 > ⚠️ 비트겟은 Cloudflare Worker 에서 오는 요청을 `{"cloudflare":"block"}` 으로 차단한다 (2026-10 확인).
 > 그래서 실제 운영은 Vercel 서버리스 함수(서울 리전)에서 이 파일의 로직을 불렀다.
 >
-> 🚫 2026-12-07: 공개 주소(`/api/positions`)는 계좌·포지션·청산 기록이 인증 없이 열려 있어 닫았다
-> (사이트의 '실전 계좌 공개' 카드도 함께 삭제). 키 전달은 `lib/bitget-env.js`, 로직 호출은 비공개
-> 지갑 페이지(`api/wallet.js`)만 서버 안에서 직접 한다. 다시 공개하려면 반드시 인증을 먼저 붙인다.
+> 🔒 2026-12-07: 계좌·포지션·청산 기록이 인증 없이 열려 있어 출입증(Bearer) 없이는 401 을 돌려준다
+> (사이트의 '실전 계좌 공개' 카드도 삭제). 보는 곳은 비공개 페이지 `https://btc.rudals.app/account/`
+> (사이트에 링크 없음 · noindex). 키 전달은 `lib/bitget-env.js`, 출입증 검사는 `lib/positions-auth.js`.
 
 ## (참고) Cloudflare Worker 방식
 
