@@ -3,16 +3,22 @@
   "regions": [
     "icn1"
   ],
-  "routes": [
+  "headers": [
     {
-      "src": "/acct/(.*)",
-      "status": 404,
-      "headers": {
-        "X-Robots-Tag": "noindex, nofollow"
-      }
+      "source": "/acct/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ],
   "rewrites": [
+    {
+      "source": "/acct/:path*",
+      "destination": "/__blocked"
+    },
     {
       "source": "/api/acct",
       "destination": "/api/router?fn=acct"
