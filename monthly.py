@@ -13,10 +13,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 import data
 import pages
@@ -100,10 +102,33 @@ def score_signals(ym: str) -> dict:
     return out
 
 
+def acct_trades() -> dict | None:
+    """청산 기록 보관본을 출입증이 필요한 /api/acct?file=trades(Redis)에서 받아 온다.
+
+    보관본은 2026-12-08 부로 저장소 파일(acct/data/trades.json)이 아니라 Redis 에 있다(저장소가 public 이라
+    파일로 두면 그대로 열렸기 때문). WALLET_PASSWORD 가 없으면 받지 못하고, 그때는 성적표에서 계좌 부분만 뺀다.
+    """
+    pw = os.environ.get("WALLET_PASSWORD")
+    if not pw:
+        return None
+    try:
+        r = requests.post("https://driftbtc.vercel.app/api/positions", json={"action": "login", "password": pw}, timeout=20)
+        token = r.json().get("token", "") if r.status_code == 200 else ""
+        if not token:
+            return None
+        r = requests.get("https://driftbtc.vercel.app/api/acct", params={"file": "trades"},
+                         headers={"authorization": f"Bearer {token}"}, timeout=30)
+        return r.json() if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
 def trades_month(ym: str) -> dict | None:
     try:
-        # 보관본은 공개 사이트(site/) 밖 acct/data/ 에 있다 (2026-12-07 공개 차단). 저장소에 함께 커밋된다
-        t = pd.DataFrame(json.loads((ROOT / "acct" / "data" / "trades.json").read_text(encoding="utf-8"))["trades"])
+        d = acct_trades()
+        if not d:
+            return None
+        t = pd.DataFrame(d["trades"])
     except Exception:
         return None
     if t.empty:
