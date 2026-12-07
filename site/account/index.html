@@ -199,7 +199,7 @@ function renderSeed(equity) {
 
 async function loadFlows() {
   try {
-    const r = await fetch("../data/flows.json", { cache: "no-store" });
+    const r = await fetch("https://driftbtc.vercel.app/api/acct?file=flows", { headers: { authorization: "Bearer " + token() }, cache: "no-store" });
     if (r.ok) flowsData = await r.json();
   } catch (e) {}
   if (lastPosData) {
