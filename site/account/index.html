@@ -112,6 +112,7 @@ const POLL_MS = 5000;
 const TICK_MS = 1000;
 let nextPollAt = Date.now() + POLL_MS;
 let flashUntil = 0;
+let pollBusy = false;          // 지금 새로 받는 중인가(중복 요청 방지)
 
 // ── 불러오기: 5초마다(화면이 보일 때만) 새로 받는다. 원래 탭과 같은 방식
 async function load() {
@@ -420,15 +421,15 @@ function paintCountdown() {
   const el = $("next-refresh");
   if (!el) return;
   if (document.hidden) { el.textContent = "⏸ 일시정지"; el.classList.remove("flash"); return; }
+  if (pollBusy) { el.textContent = "⏱ 갱신 중…"; el.classList.remove("flash"); return; }
   const now = Date.now();
   if (now < flashUntil) { el.textContent = "✓ 갱신됨"; el.classList.add("flash"); return; }
   el.classList.remove("flash");
   const left = Math.max(0, Math.ceil((nextPollAt - now) / 1000));
-  el.textContent = `⏱ ${left}초 후 갱신`;
+  el.textContent = left > 0 ? `⏱ ${left}초 후 갱신` : "⏱ 잠시 후 갱신";
 }
 
 // 갱신 한 번: 받는 동안 '갱신 중', 다 받으면 잠깐 '갱신됨' 뒤에 5초부터 다시 센다
-let pollBusy = false;
 async function refreshNow() {
   if (!token()) { showLogin(); return; }
   if (pollBusy) return;
