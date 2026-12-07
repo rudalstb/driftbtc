@@ -7,160 +7,377 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0d1117">
 <title>계좌 · 비공개</title>
+<!-- 사이트 공통 스타일을 그대로 쓴다 (원래 '💼 실전 계좌' 탭과 같은 모양을 위해) -->
+<link rel="stylesheet" href="../style.css">
 <style>
-  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --up:#3fb950; --down:#f85149; --accent:#58a6ff; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --card:#fff; --border:#d0d7de; --fg:#1f2328; --muted:#656d76; --up:#1a7f37; --down:#cf222e; --accent:#0969da; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 60px; }
-  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px; }
-  h1 { font-size:20px; margin:0; }
-  h2 { font-size:16px; margin:26px 0 10px; }
-  .muted { color:var(--muted); }
-  .small { font-size:13px; }
-  .tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
-  .tile { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 14px; }
-  .label { color:var(--muted); font-size:12px; }
-  .val { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-  .wrap { overflow-x:auto; background:var(--card); border:1px solid var(--border); border-radius:12px; }
-  th, td { padding:8px 10px; text-align:right; white-space:nowrap; font-size:13px; border-bottom:1px solid var(--border); }
-  th:first-child, td:first-child { text-align:left; }
-  thead th { color:var(--muted); font-weight:600; font-size:12px; }
-  tbody tr:last-child td { border-bottom:0; }
-  .pos { color:var(--up); } .neg { color:var(--down); }
-  .cards { display:none; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
-  .card .head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
-  .card .grid { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; margin-top:6px; font-size:13px; }
-  .card .grid span { color:var(--muted); margin-right:6px; }
-  form { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; max-width:420px; }
-  input { width:100%; padding:11px 12px; margin:10px 0; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--fg); font-size:15px; }
-  button { padding:10px 16px; border-radius:8px; border:1px solid var(--border); background:var(--accent); color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--fg); }
-  .row { display:flex; gap:8px; margin-top:20px; }
-  .warn { color:var(--down); }
-  @media (max-width: 640px) {
-    .tiles { grid-template-columns:1fr; }
-    .wrap { display:none; }
-    .cards { display:block; }
-  }
+  /* 비공개 페이지에만 있는 것: 비밀번호 입력칸과 아래 버튼 줄. 나머지는 style.css 그대로 */
+  form#login { max-width: 460px; }
+  form#login input { display: block; width: 100%; max-width: 320px; margin: 10px 0 2px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 15px; }
+  form#login input:focus { outline: none; border-color: var(--accent); }
+  form#login .say-btn { margin-top: 8px; }
+  .page-foot { display: flex; align-items: center; gap: 4px; }
+  .page-foot .rk-clear { margin-top: 0; }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>🔒 내 계좌</h1>
-    <span class="muted small" id="updated"></span>
-  </header>
-
-  <form id="login" hidden>
+  <form id="login" class="card" hidden>
+    <h2>🔒 내 계좌</h2>
     <p class="muted small" style="margin:0">비공개 페이지예요. 비밀번호를 넣으면 비트겟 계좌·포지션·청산가가 보여요.</p>
     <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
-    <button type="submit" id="login-btn">보기</button>
+    <button type="submit" id="login-btn" class="say-btn">보기</button>
     <p class="warn small" id="login-msg" style="margin:8px 0 0"></p>
   </form>
 
-  <section id="view" hidden>
-    <div class="tiles">
-      <div class="tile"><div class="label">총 자산</div><div class="val" id="equity">—</div></div>
-      <div class="tile"><div class="label">사용 가능</div><div class="val" id="available">—</div></div>
-      <div class="tile"><div class="label">미실현 손익</div><div class="val" id="upnl">—</div></div>
-    </div>
+  <div id="view" hidden>
+    <section class="card mypos" id="mypos">
+      <div class="game-head">
+        <h2>💼 실전 계좌 <span class="exp live-tag">● 실시간</span></h2>
+        <span class="muted small" id="mp-updated"></span>
+      </div>
+      <div class="seed-box" id="mp-seed" hidden></div>
+      <div class="mp-stats">
+        <div><div class="label">총 자산</div><div class="strong" id="mp-equity">—</div><div class="muted small" id="mp-equity-split"></div></div>
+        <div><div class="label">사용 가능</div><div class="strong" id="mp-available">—</div></div>
+        <div><div class="label">미실현 손익</div><div class="strong" id="mp-upnl">—</div></div>
+      </div>
+      <div class="label game-sub">👤 내 포지션 <span id="mp-pos-sum"></span></div>
+      <div class="table-wrap pc-only"><table id="mp-positions" class="compact"></table></div>
+      <div id="mp-positions-m" class="m-only"></div>
+      <details class="more" open id="mp-more">
+        <summary>🔍 운영자 매매 해부 · 월별 성적 · 청산 기록</summary>
+        <div class="label game-sub">운영자 매매 해부 <span class="muted" id="mp-analysis-since"></span></div>
+        <div class="muted small">최근 90일 청산 기록으로 어디서 벌고 어디서 잃는지 그대로 공개 (진입 시각 기준, 한국 시간)</div>
+        <div id="mp-analysis"></div>
+        <div class="muted small" id="mp-operator-note"></div>
+        <div class="label game-sub">월별 성적 <span class="muted" id="mp-monthly-since"></span></div>
+        <div id="mp-monthly"></div>
+        <div class="hist-head game-sub">
+          <div class="label">최근 청산 기록</div>
+          <div class="period" id="hist-period" role="group" aria-label="기간">
+            <button data-days="7" aria-pressed="true">7일</button><button data-days="30" aria-pressed="false">30일</button><button data-days="90" aria-pressed="false">90일</button>
+          </div>
+        </div>
+        <div class="table-wrap pc-only"><table id="mp-history" class="compact"></table></div>
+        <div id="mp-history-m" class="m-only"></div>
+      </details>
+      <p class="muted small" id="mp-note">비트겟 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록의 ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
+    </section>
 
-    <h2>내 포지션 <span class="muted small" id="pos-sum"></span></h2>
-    <div class="wrap"><table id="pos"></table></div>
-    <div class="cards" id="pos-m"></div>
-
-    <h2>최근 청산 기록 <span class="muted small" id="hist-sum"></span></h2>
-    <div class="wrap"><table id="hist"></table></div>
-    <div class="cards" id="hist-m"></div>
-
-    <div class="row">
-      <button class="ghost" id="refresh">새로고침</button>
-      <button class="ghost" id="logout">로그아웃</button>
+    <div class="page-foot">
+      <button class="rk-clear" id="refresh">새로고침</button>
+      <button class="rk-clear" id="logout">로그아웃</button>
     </div>
     <p class="muted small">5초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
-  </section>
+  </div>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="../analysis.js"></script>
 <script>
+// 🔒 비공개 계좌 화면 — 원래 btc.rudals.app 의 '💼 실전 계좌' 탭(dc0ed4f5 이전)의 마크업·렌더 코드를
+// 그대로 옮기고, 데이터만 출입증(Bearer) 인증이 필요한 /api/positions 에서 받는다.
+// 카피 포지션은 싣지 않는다(공개에서 빼기로 한 항목). 집계에서도 뺀다.
 const API = "https://driftbtc.vercel.app/api/positions";
 const KEY = "driftbtc_acct_token";
+
+// 운영자 시드·출금 (원래 config.js 의 OPERATOR 값). 총 수익 = 누적 출금 + 현재 자산 − 누적 입금
+const OPERATOR = { seed: 1700, withdrawn: 3888, autoFlows: true, since: "2026-06-03" };
+
 const $ = (id) => document.getElementById(id);
-const n2 = (v) => Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = (v) => (v == null ? "—" : (v < 0 ? "-$" : "$") + n2(Math.abs(v)));
-const signed = (v) => (v == null ? "—" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : v < 0 ? "-" : ""}$${n2(Math.abs(v))}</span>`);
-const side = (s) => (s === "long" ? "롱" : "숏");
-const lev = (p) => `${p.leverage}x`;
-const mode = (m) => (m === "isolated" ? "격리" : m === "crossed" ? "교차" : "");
-const time = (ms) => (ms ? new Date(Number(ms)).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—");
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = (v, d = 2) => Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = (v) => (v == null ? "—" : (v < 0 ? "-$" : "$") + num(Math.abs(v)));
+const usd = (v) => (v < 0 ? "-$" : "$") + Math.round(Math.abs(v)).toLocaleString("en-US");
+const signed = (v) => (v == null ? "—" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${money(v).replace("-", "−")}</span>`);
+const pct = (v, d = 2) => {
+  const s = Math.abs(v).toFixed(d);
+  return (Number(s) === 0 ? "" : v > 0 ? "+" : "-") + s + "%";
+};
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const sideTag = (s) => `<span class="side-${s}">${s === "long" ? "롱" : "숏"}</span>`;
+const shortTime = (ms) =>
+  new Date(Number(ms)).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const token = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
 const setToken = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} };
 
-function showLogin(msg = "") {
-  $("view").hidden = true;
-  $("login").hidden = false;
-  $("login-msg").textContent = msg;
-  $("pw").focus();
-}
+let lastPosData = null, posUpdated = 0, recentHistory = [], hist90 = [], archive = { since: null, trades: [] }, flowsData = null, histDays = 7, tradesLoaded = false;
 
+// ── 불러오기: 5초마다(화면이 보일 때만) 새로 받는다. 원래 탭과 같은 방식
 async function load() {
   const t = token();
   if (!t) return showLogin();
   let r, d;
   try {
-    r = await fetch(API + "?data=1", { headers: { authorization: "Bearer " + t }, cache: "no-store" });
+    r = await fetch(API, { headers: { authorization: "Bearer " + t }, cache: "no-store" });
     d = await r.json();
   } catch (e) {
-    $("updated").textContent = "연결 실패, 다시 시도 중…";
+    $("mp-updated").textContent = "연결 실패, 다시 시도 중…";
     return;
   }
   if (r.status === 401) { setToken(""); return showLogin(d.error === "login" ? "다시 로그인해 주세요." : ""); }
-  if (!r.ok || d.error) { $("updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return; }
-  render(d);
+  if (!r.ok || d.error) { $("mp-updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return; }
+  renderPositions(d);
+  if (!tradesLoaded) { tradesLoaded = true; loadTrades(); }
 }
 
-function render(d) {
+// 📊 계좌·포지션·청산 기록 그리기 (원래 app.js 의 renderPositions 에서 카피 포지션 부분만 뺀 것)
+function renderPositions(d) {
+  lastPosData = d;
   $("login").hidden = true;
   $("view").hidden = false;
+  $("mypos").hidden = false;
+  posUpdated = d.updated;
   const a = d.account || {};
-  $("equity").textContent = money(a.equity);
-  $("available").textContent = money(a.available);
-  $("upnl").innerHTML = signed(a.unrealized_pnl);
-  $("updated").textContent = d.updated ? time(d.updated) + " 기준" : "";
+  // 카피 포지션을 싣지 않으므로 총 자산도 일반 계좌(main) 기준으로 보여준다
+  const equity = a.main_equity ?? a.equity;
+  $("mp-equity").textContent = equity != null ? money(equity) : "—";
+  $("mp-equity-split").textContent = "";
+  renderSeed(equity);
+  $("mp-available").textContent = a.available != null ? money(a.available) : "—";
 
-  const pos = (d.positions || []).filter((p) => p.source !== "copy");
-  const upnl = pos.reduce((s, p) => s + (p.upnl || 0), 0);
-  $("pos-sum").innerHTML = pos.length ? `· ${pos.length}개 · 미실현 ${signed(upnl)}` : "· 없음";
-  $("pos").innerHTML = pos.length
-    ? `<thead><tr><th>종목</th><th>방향</th><th>레버리지</th><th>수량</th><th>진입가</th><th>현재가</th><th>청산가</th><th>증거금</th><th>손익</th><th>ROE</th><th>진입</th></tr></thead><tbody>` +
-      pos.map((p) => `<tr><td>${esc(p.symbol)}</td><td>${side(p.side)}</td><td>${lev(p)} ${mode(p.margin_mode)}</td>
-        <td>${esc(p.size)}</td><td>${n2(p.entry)}</td><td>${p.mark != null ? n2(p.mark) : "—"}</td><td>${p.liq ? n2(p.liq) : "—"}</td>
-        <td>${money(p.margin)}</td><td>${signed(p.upnl)}</td><td class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? (p.roe_pct >= 0 ? "+" : "") + n2(p.roe_pct) + "%" : "—"}</td>
-        <td>${time(p.opened)}</td></tr>`).join("") + `</tbody>`
-    : `<tbody><tr><td colspan="11" class="muted">지금은 포지션이 없어요 (관망 중)</td></tr></tbody>`;
-  $("pos-m").innerHTML = pos.length
-    ? pos.map((p) => `<div class="card"><div class="head"><div><b>${esc(p.symbol)}</b> ${side(p.side)} <span class="muted">${lev(p)} ${mode(p.margin_mode)}</span></div>
-        <div>${signed(p.upnl)}<div class="${p.roe_pct >= 0 ? "pos" : "neg"} small">${p.roe_pct != null ? (p.roe_pct >= 0 ? "+" : "") + n2(p.roe_pct) + "%" : ""}</div></div></div>
-        <div class="grid"><div><span>진입가</span>${n2(p.entry)}</div><div><span>현재가</span>${p.mark != null ? n2(p.mark) : "—"}</div>
-        <div><span>청산가</span>${p.liq ? n2(p.liq) : "—"}</div><div><span>증거금</span>${money(p.margin)}</div>
-        <div><span>수량</span>${esc(p.size)}</div><div><span>진입</span>${time(p.opened)}</div></div></div>`).join("")
-    : `<div class="card muted">지금은 포지션이 없어요 (관망 중)</div>`;
+  const mine = (d.positions || []).filter((p) => p.source !== "copy");
+  const upnl = mine.reduce((s, p) => s + (p.upnl || 0), 0);
+  $("mp-upnl").innerHTML = signed(upnl);
 
-  const hist = (d.history || []).filter((h) => h.closed).sort((x, y) => y.closed - x.closed);
-  const net = hist.reduce((s, h) => s + (h.net || 0), 0);
-  $("hist-sum").innerHTML = hist.length ? `· 최근 ${hist.length}건 · 순손익 ${signed(net)}` : "· 없음";
-  $("hist").innerHTML = hist.length
-    ? `<thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>청산가</th><th>수량</th><th>순손익</th><th>수수료·펀딩</th><th>청산</th></tr></thead><tbody>` +
-      hist.map((h) => `<tr><td>${esc(h.symbol)}</td><td>${side(h.side)}</td><td>${n2(h.entry)}</td><td>${h.exit != null ? n2(h.exit) : "—"}</td>
-        <td>${esc(h.size)}</td><td>${signed(h.net)}</td><td>${money(h.fees)}</td><td>${time(h.closed)}</td></tr>`).join("") + `</tbody>`
-    : `<tbody><tr><td colspan="8" class="muted">청산 기록이 없어요</td></tr></tbody>`;
-  $("hist-m").innerHTML = hist.length
-    ? hist.map((h) => `<div class="card"><div class="head"><div><b>${esc(h.symbol)}</b> ${side(h.side)} <span class="muted small">${n2(h.entry)} → ${h.exit != null ? n2(h.exit) : "—"}</span></div>
-        <div>${signed(h.net)}<div class="muted small">${time(h.closed)}</div></div></div></div>`).join("")
-    : `<div class="card muted">청산 기록이 없어요</div>`;
+  renderPosGroup(mine);
+  recentHistory = d.history || [];
+  renderHistory();
+  renderMonthly();
+  renderAnalysis();
+}
+
+// 🏁 시드·출금 요약 (원래 renderSeed 그대로)
+function flowSummary() {
+  const o = OPERATOR;
+  if (!flowsData?.records?.length) return null;
+  const since = o.since ? Date.parse(o.since) : 0;
+  const stable = new Set(["USDT", "USDC", "USD"]);
+  const f = { deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: 0, last_withdrawal: null };
+  for (const r of flowsData.records) {
+    if (!r.t || r.t < since) continue;
+    if (!stable.has(r.coin)) { f.other++; continue; }
+    if (r.kind === "deposit") { f.deposits_usd += r.size; f.deposit_n++; }
+    else { f.withdrawals_usd += r.size; f.withdrawal_n++; f.last_withdrawal = Math.max(f.last_withdrawal || 0, r.t); }
+  }
+  return f;
+}
+
+function renderSeed(equity) {
+  const o = OPERATOR;
+  const box = $("mp-seed");
+  const f = flowSummary();
+  const auto = o.autoFlows === true && f && (f.deposits_usd > 0 || f.withdrawals_usd > 0);
+  const seed = auto && f.deposits_usd > 0 ? f.deposits_usd : o.seed;
+  const withdrawn = auto ? f.withdrawals_usd : o.withdrawn || 0;
+  if (!seed) return;
+  box.hidden = false;
+  const d = (ms) => { const k = new Date(ms + 9 * 3600e3); return `${k.getUTCMonth() + 1}/${k.getUTCDate()}`; };
+  let total = "";
+  if (equity != null) {
+    const profit = withdrawn + equity - seed;
+    total = `<div class="seed-total">총 수익 ${signed(profit)} <span class="${profit >= 0 ? "pos" : "neg"}">(${pct((profit / seed) * 100, 0)})</span>
+      <span class="muted small">= 누적 출금 ${usd(withdrawn)} + 현재 자산 ${money(equity)} − 누적 입금 ${usd(seed)}</span></div>`;
+  }
+  const src = auto
+    ? `<span class="muted small">· 비트겟 입출금 기록 자동 집계 (입금 ${f.deposit_n}건 · 출금 ${f.withdrawal_n}건${f.last_withdrawal ? ` · 마지막 출금 ${d(f.last_withdrawal)}` : ""})${f.other ? ` · 달러 외 코인 ${f.other}건은 제외` : ""}</span>`
+    : `<span class="muted small">· 운영자가 직접 적은 값</span>`;
+  box.innerHTML = `<div>🏁 누적 입금 <b>${usd(seed)}</b> · 누적 출금 <b class="pos">${usd(withdrawn)}</b> ${src}</div>${total}`;
+}
+
+async function loadFlows() {
+  try {
+    const r = await fetch("../data/flows.json", { cache: "no-store" });
+    if (r.ok) flowsData = await r.json();
+  } catch (e) {}
+  if (lastPosData) {
+    const a = lastPosData.account || {};
+    renderSeed(a.main_equity ?? a.equity);
+  }
+}
+
+// 🧾 최근 청산 기록: 보관 기록(data/trades.json) + 최근 90일 기록 + 실시간 최근 기록을 합쳐 7/30/90일로 보여준다
+function mergedTrades() {
+  const all = new Map();
+  for (const t of [...(archive.trades || []), ...hist90, ...recentHistory]) {
+    if (!t.closed) continue;
+    all.set(t.id || `${t.symbol}-${t.closed}`, t);
+  }
+  return [...all.values()].sort((a, b) => b.closed - a.closed);
+}
+
+// 청산 기록 ROE: 비트겟 청산 기록에는 배율이 없어 '종목에 지금 설정된 배율'로 증거금을 추정한다
+function tradeRoe(h) {
+  const lev = h.lev || lastPosData?.leverage?.[h.symbol];
+  if (!lev || !h.entry || !h.size || h.net == null) return null;
+  return { roe: (h.net / ((h.entry * h.size) / lev)) * 100, lev };
+}
+function roeCell(h) {
+  const r = tradeRoe(h);
+  return r ? `<span class="${r.roe >= 0 ? "pos" : "neg"}" title="${r.lev}배 기준 · 수수료·펀딩 뺀 순손익 ÷ 증거금">${r.roe >= 0 ? "+" : ""}${r.roe.toFixed(1)}%</span>` : `<span class="muted">—</span>`;
+}
+
+function historyStats(hist) {
+  const wins = hist.filter((h) => h.net > 0).length;
+  const losses = hist.filter((h) => h.net < 0).length;
+  const net = hist.reduce((a, h) => a + (h.net || 0), 0);
+  const fees = hist.reduce((a, h) => a + (h.fees || 0), 0);
+  const rate = wins + losses ? Math.round((wins / (wins + losses)) * 100) : 0;
+  return { wins, losses, net, fees, rate };
+}
+function historyTotal(hist) {
+  const t = historyStats(hist);
+  return `<tfoot><tr class="total-row"><td colspan="5">합계 ${hist.length}건 · <span class="pos">${t.wins}승</span> <span class="neg">${t.losses}패</span> (승률 ${t.rate}%)</td>
+    <td>${signed(t.net)}</td><td></td><td>${money(t.fees)}</td><td></td></tr></tfoot>`;
+}
+
+function renderHistory() {
+  const from = Date.now() - histDays * 86400000;
+  const hist = mergedTrades().filter((t) => t.closed >= from);
+  document.querySelectorAll("#hist-period button").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === histDays));
+  const empty = `최근 ${histDays}일 동안 청산 기록이 없어요`;
+
+  $("mp-history").innerHTML = hist.length
+    ? `<thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>청산가</th><th>수량</th><th>순손익</th><th>ROE</th><th>수수료·펀딩</th><th>청산 시각</th></tr></thead><tbody>` +
+      hist.map((h) => `<tr><td>${h.symbol}</td><td>${sideTag(h.side)}</td><td>${num(h.entry)}</td><td>${num(h.exit)}</td><td>${h.size}</td>
+        <td>${signed(h.net)}</td><td>${roeCell(h)}</td><td>${money(h.fees)}</td><td>${shortTime(h.closed)}</td></tr>`).join("") +
+      `</tbody>` + historyTotal(hist)
+    : `<tbody><tr><td class="mp-empty">${empty}</td></tr></tbody>`;
+
+  if (!hist.length) {
+    $("mp-history-m").innerHTML = `<div class="mp-empty">${empty}</div>`;
+    return;
+  }
+  const t = historyStats(hist);
+  $("mp-history-m").innerHTML =
+    `<div class="pcard total"><div class="pcard-head"><div><b>합계 ${hist.length}건</b> · <span class="pos">${t.wins}승</span> <span class="neg">${t.losses}패</span> <span class="muted">(승률 ${t.rate}%)</span></div>
+      <div class="pcard-pnl">${signed(t.net)}<span class="muted">수수료 ${money(t.fees)}</span></div></div></div>` +
+    hist.map((h) => `<div class="hrow">
+        <div><b>${h.symbol}</b> ${sideTag(h.side)}<div class="muted small">${num(h.entry)} → ${num(h.exit)} · ${h.size}</div></div>
+        <div class="hrow-r">${signed(h.net)} ${roeCell(h)}<div class="muted small">${shortTime(h.closed)}</div></div>
+      </div>`).join("");
+}
+
+document.querySelectorAll("#hist-period button").forEach((b) =>
+  b.addEventListener("click", () => {
+    histDays = Number(b.dataset.days);
+    renderHistory();
+  })
+);
+
+// 📅 월별 성적
+const kstMonth = (ms) => {
+  const d = new Date(Number(ms) + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
+function renderMonthly() {
+  const all = new Map();
+  for (const t of mergedTrades()) if (t.id && t.closed) all.set(t.id, t);
+  const el = $("mp-monthly");
+  if (!all.size) {
+    el.innerHTML = `<div class="mp-empty">기록을 모으는 중이에요</div>`;
+    return;
+  }
+  const months = new Map();
+  for (const t of all.values()) {
+    const k = kstMonth(t.closed);
+    const m = months.get(k) || { n: 0, win: 0, loss: 0, net: 0, fees: 0 };
+    m.n++;
+    if (t.net > 0) m.win++;
+    else if (t.net < 0) m.loss++;
+    m.net += t.net || 0;
+    m.fees += t.fees || 0;
+    months.set(k, m);
+  }
+  const keys = [...months.keys()].sort().reverse();
+  const maxAbs = Math.max(...keys.map((k) => Math.abs(months.get(k).net)), 1);
+  const tot = { n: 0, win: 0, loss: 0, net: 0, fees: 0 };
+  for (const m of months.values()) for (const k in tot) tot[k] += m[k];
+  const rate = (m) => (m.win + m.loss ? Math.round((m.win / (m.win + m.loss)) * 100) + "%" : "—");
+  const label = (k) => `${k.slice(0, 4)}년 ${Number(k.slice(5))}월`;
+  const bar = (v) => `<span class="mbar"><i class="${v >= 0 ? "up" : "down"}" style="width:${Math.round((Math.abs(v) / maxAbs) * 100)}%"></i></span>`;
+  el.innerHTML =
+    `<div class="table-wrap"><table class="compact monthly wrap-m"><thead><tr><th>월</th><th>거래</th><th>승률</th><th>순손익</th><th class="hide-m">수수료·펀딩</th></tr></thead><tbody>` +
+    keys.map((k) => {
+      const m = months.get(k);
+      return `<tr><td>${label(k)}</td><td>${m.n}건 <span class="muted small"><span class="pos">${m.win}승</span> <span class="neg">${m.loss}패</span></span></td>
+        <td>${rate(m)}</td><td>${signed(m.net)}${bar(m.net)}</td><td class="hide-m">${money(m.fees)}</td></tr>`;
+    }).join("") +
+    `</tbody><tfoot><tr class="total-row"><td>전체</td><td>${tot.n}건 <span class="muted small"><span class="pos">${tot.win}승</span> <span class="neg">${tot.loss}패</span></span></td>
+      <td>${rate(tot)}</td><td>${signed(tot.net)}</td><td class="hide-m">${money(tot.fees)}</td></tr></tfoot></table></div>`;
+  const since = archive.since || Math.min(...[...all.values()].map((t) => t.closed));
+  $("mp-monthly-since").textContent = `· ${shortTime(since).split(" ").slice(0, 2).join(" ")}부터 기록 (가장 오래된 달은 일부만 포함)`;
+}
+
+// 모바일: 표 대신 포지션 하나당 카드 하나 (가로 스크롤 없음)
+const mode = (m) => (m === "isolated" ? "격리" : m === "crossed" ? "교차" : "");
+const kv = (k, v) => `<div><span class="muted">${k}</span><b>${v}</b></div>`;
+
+function renderPosGroup(list) {
+  const upnl = list.reduce((a, p) => a + (p.upnl || 0), 0);
+  $("mp-pos-sum").innerHTML = list.length ? `· ${list.length}개 · 미실현 ${signed(upnl)}` : "";
+  const emptyText = "지금은 내 포지션이 없어요 (관망 중)";
+  $("mp-positions").innerHTML = list.length
+    ? `<thead><tr><th>종목</th><th>방향</th><th>레버리지</th><th>수량</th><th>진입가</th><th>현재가</th><th>청산가</th><th>증거금</th><th>손익</th><th>수익률</th><th>진입</th></tr></thead><tbody>` +
+      list.map((p) => `<tr><td>${p.symbol}</td><td>${sideTag(p.side)}</td><td>${p.leverage}x ${mode(p.margin_mode)}</td>
+        <td>${p.size}</td><td>${num(p.entry)}</td><td>${p.mark != null ? num(p.mark) : "—"}</td><td>${p.liq ? num(p.liq) : "—"}</td><td>${p.margin != null ? money(p.margin) : "—"}</td>
+        <td>${p.upnl != null ? signed(p.upnl) : "—"}</td><td class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : "—"}</td><td>${p.opened ? shortTime(p.opened) : "—"}</td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td class="mp-empty">${emptyText}</td></tr></tbody>`;
+  $("mp-positions-m").innerHTML = list.length
+    ? list.map((p) => `<div class="pcard">
+        <div class="pcard-head">
+          <div><b>${p.symbol}</b> ${sideTag(p.side)} <span class="muted">${p.leverage}x ${mode(p.margin_mode)}</span></div>
+          <div class="pcard-pnl">${p.upnl != null ? signed(p.upnl) : "—"}<span class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : ""}</span></div>
+        </div>
+        <div class="pcard-grid">
+          ${kv("진입가", num(p.entry))}${kv("현재가", p.mark != null ? num(p.mark) : "—")}
+          ${kv("청산가", p.liq ? num(p.liq) : "—")}${kv("증거금", p.margin != null ? money(p.margin) : "—")}
+          ${kv("수량", p.size)}${kv("진입", p.opened ? shortTime(p.opened) : "—")}
+        </div></div>`).join("")
+    : `<div class="mp-empty">${emptyText}</div>`;
+}
+
+// 🔍 운영자 매매 해부: site/analysis.js 의 렌더 함수를 그대로 쓴다 (원래 탭과 같은 화면)
+function renderAnalysis() {
+  const el = $("mp-analysis");
+  if (!el) return;
+  const list = mergedTrades().filter((t) => t.closed && t.opened && t.net != null);
+  try {
+    window.renderAnalysisInto(list, { box: "mp-analysis", since: "mp-analysis-since", chart: "ana-chart", seed: OPERATOR.seed });
+  } catch (e) {
+    el.innerHTML = `<div class="mp-empty">분석을 그리지 못했어요</div>`;
+  }
+}
+
+// 보관 기록(data/trades.json)과 최근 90일 기록(?history=all)을 10분에 한 번 새로 받는다
+async function loadTrades() {
+  loadFlows();
+  try {
+    const r = await fetch("../data/trades.json?t=" + Date.now(), { cache: "no-store" });
+    if (r.ok) archive = await r.json();
+  } catch (e) {}
+  const t = token();
+  if (t) {
+    try {
+      const r = await fetch(API + "?history=all", { headers: { authorization: "Bearer " + t }, cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d.history)) hist90 = d.history;
+      }
+    } catch (e) {}
+  }
+  renderHistory();
+  renderMonthly();
+  renderAnalysis();
+}
+
+// ── 로그인 / 로그아웃
+function showLogin(msg = "") {
+  $("view").hidden = true;
+  $("login").hidden = false;
+  $("login-msg").textContent = msg;
+  $("pw").focus();
 }
 
 $("login").addEventListener("submit", async (e) => {
@@ -174,6 +391,7 @@ $("login").addEventListener("submit", async (e) => {
     if (!r.ok || !d.token) { $("login-msg").textContent = d.error || "로그인하지 못했어요"; return; }
     setToken(d.token);
     $("pw").value = "";
+    tradesLoaded = false;
     await load();
   } catch (err) {
     $("login-msg").textContent = "연결하지 못했어요. 잠시 뒤 다시 해 주세요.";
@@ -184,8 +402,16 @@ $("login").addEventListener("submit", async (e) => {
 
 $("refresh").addEventListener("click", load);
 $("logout").addEventListener("click", () => { setToken(""); showLogin("로그아웃했어요."); });
-setInterval(() => { if (!document.hidden && !$("view").hidden) load(); }, 5000);
+
+// 1초마다 '몇 초 전 업데이트' (원래 탭과 같다)
+setInterval(() => {
+  if (posUpdated) $("mp-updated").textContent = `${Math.max(0, Math.round((Date.now() - posUpdated) / 1000))}초 전 업데이트`;
+}, 1000);
+// 5초마다 자동 갱신, 화면이 꺼져 있으면 쉰다. 다시 보이면 바로 받는다
+setInterval(() => { if (!document.hidden && token()) load(); }, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && token()) load(); });
+// 10분마다 청산 기록 (원래 탭은 data/trades.json 을 10분마다 다시 받았다)
+setInterval(() => { if (!document.hidden && token()) loadTrades(); }, 10 * 60 * 1000);
 
 load();
 </script>
