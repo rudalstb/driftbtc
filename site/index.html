@@ -12,12 +12,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="BTC Agent">
   <title>BTC Agent · 비트코인 AI 예측 범위</title>
-  <meta name="description" content="비트코인·이더리움 예측 범위(1시간·1일·1주), 실시간 시세와 김치 프리미엄, 청산가·수량 계산기, 지금 들어가도 될지 알려주는 상황 신호등, 내 매매 해부까지. 운영자 실전 포지션도 그대로 공개합니다.">
+  <meta name="description" content="비트코인·이더리움 예측 범위(1시간·1일·1주), 실시간 시세와 김치 프리미엄, 청산가·수량 계산기, 지금 들어가도 될지 알려주는 상황 신호등, 내 매매 해부까지.">
   <!-- 카톡·텔레그램 등 공유 미리보기 -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BTC Agent">
   <meta property="og:title" content="BTC Agent · 비트코인 AI 예측 범위">
-  <meta property="og:description" content="1시간·1일·1주 안에 어디까지 움직일지, 실시간 가격과 예측 범위, 운영자 실전 포지션까지 한눈에.">
+  <meta property="og:description" content="1시간·1일·1주 안에 어디까지 움직일지, 실시간 가격과 예측 범위를 한눈에.">
   <meta property="og:url" content="https://btc.rudals.app/">
   <meta property="og:image" content="https://btc.rudals.app/og.png">
   <meta property="og:image:width" content="1200">
@@ -257,7 +257,7 @@
         </label>
         <label class="calc-field"><span>손절 거리 (진입가에서 %)</span>
           <input id="rk-stop" type="number" inputmode="decimal" step="0.1" min="0.1" max="50" value="1">
-          <span class="rk-quick"><button data-for="rk-stop" data-v="0.5">0.5%</button><button data-for="rk-stop" data-v="1">1%</button><button data-for="rk-stop" data-v="2">2%</button><button data-for="rk-stop" data-v="3">3%</button><button class="rk-vol" data-h="4" title="지금 변동성으로 4시간 보유 때 평소 출렁임에 안 털릴 거리">📏 단타 추천</button><button class="rk-vol" data-h="24" title="지금 변동성으로 하루 보유 때 평소 출렁임에 안 털릴 거리">📏 하루 추천</button></span>
+          <span class="rk-quick"><button data-for="rk-stop" data-v="0.5">0.5%</button><button data-for="rk-stop" data-v="1">1%</button><button data-for="rk-stop" data-v="2">2%</button><button data-for="rk-stop" data-v="3">3%</button><button class="rk-vol" data-h="4" title="지금 변동성으로 4시간 보유 때 평소 출렁임에 안 털릴 거리">📏 짧게 볼 때</button><button class="rk-vol" data-h="24" title="지금 변동성으로 하루 보유 때 평소 출렁임에 안 털릴 거리">📏 하루 볼 때</button></span>
         </label>
         <label class="calc-field"><span>레버리지 (배)</span>
           <input id="rk-lev" type="number" inputmode="numeric" step="1" min="1" max="125" value="10">
@@ -522,46 +522,6 @@
       <span class="muted small" id="my-ana-since"></span>
       <button class="rk-clear" id="my-ana-clear" hidden>지우기</button>
       <p class="muted small">5건 넘는 기록이 필요해요. 진입 시각이 없으면 청산 시각을 대신 씁니다. 체결 하나하나가 줄로 나오는 "체결 내역" 파일은 아직 지원하지 않아요.</p>
-    </section>
-
-    <section class="card mypos" id="mypos" data-sec="mypos" hidden>
-      <div class="game-head">
-        <h2>💼 실전 계좌 공개 <span class="exp live-tag">● 실시간</span></h2>
-        <span class="muted small" id="mp-updated"></span>
-      </div>
-      <div class="seed-box" id="mp-seed" hidden></div>
-      <div class="mp-stats">
-        <div><div class="label">총 자산</div><div class="strong" id="mp-equity">—</div><div class="muted small" id="mp-equity-split"></div></div>
-        <div><div class="label">사용 가능</div><div class="strong" id="mp-available">—</div></div>
-        <div><div class="label">미실현 손익</div><div class="strong" id="mp-upnl">—</div></div>
-      </div>
-      <div id="mp-copy"></div>
-      <div class="label game-sub">👤 내 포지션 <span id="mp-pos-sum"></span></div>
-      <div class="table-wrap pc-only"><table id="mp-positions" class="compact"></table></div>
-      <div id="mp-positions-m" class="m-only"></div>
-      <div id="mp-copypos-wrap" hidden>
-        <div class="label game-sub">🤝 카피 포지션 <span id="mp-copypos-sum"></span></div>
-        <div class="table-wrap pc-only"><table id="mp-copypos" class="compact"></table></div>
-        <div id="mp-copypos-m" class="m-only"></div>
-      </div>
-      <details class="more" open id="mp-more">
-        <summary>🔍 운영자 매매 해부 · 월별 성적 · 청산 기록</summary>
-        <div class="label game-sub">운영자 매매 해부 <span class="muted" id="mp-analysis-since"></span></div>
-        <div class="muted small">최근 90일 청산 기록으로 어디서 벌고 어디서 잃는지 그대로 공개 (진입 시각 기준, 한국 시간)</div>
-        <div id="mp-analysis"></div>
-        <div class="muted small" id="mp-operator-note"></div>
-      <div class="label game-sub">월별 성적 <span class="muted" id="mp-monthly-since"></span></div>
-      <div id="mp-monthly"></div>
-      <div class="hist-head game-sub">
-        <div class="label">최근 청산 기록</div>
-        <div class="period" id="hist-period" role="group" aria-label="기간">
-          <button data-days="7" aria-pressed="true">7일</button><button data-days="30" aria-pressed="false">30일</button><button data-days="90" aria-pressed="false">90일</button>
-        </div>
-      </div>
-      <div class="table-wrap pc-only"><table id="mp-history" class="compact"></table></div>
-      <div id="mp-history-m" class="m-only"></div>
-      </details>
-      <p class="muted small" id="mp-note">비트겟 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록의 ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
     </section>
 
     <section class="card" id="daily-card" data-sec="daily" hidden>

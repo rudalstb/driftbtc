@@ -8,7 +8,6 @@ const TABS = [
   { id: "news", name: "📰 뉴스", members: ["#news"] },
   { id: "daily", name: "📅 시장 일지", members: ["#daily-card"] },
   { id: "verify", name: "🎯 적중률", members: ["#daily-strip-v", "#game", "#paper", "#lab", "#accuracy"], freqTabs: true },
-  { id: "operator", name: "💼 실전 계좌", members: ["#mypos"] },
   { id: "tools", name: "🧮 계산기", members: ["#calc-nav", "#calc", "#risk", "#avg", "#pnl", "#edge", "#kimp"] },
   { id: "mine", name: "🩺 매매 진단", members: ["#upbit", "#my-analysis"] },
   { id: "say", name: "🏆 투표·게임", members: ["#week-game", "#say"] },

@@ -28,7 +28,7 @@ function renderAvg(sync = false) {
   if (!p2) { el.innerHTML = `<span class="muted">가격을 불러오는 중…</span>`; return; }
   if (!p1 || !q1) {
     const liqOf0 = (avg, qty = 1) => liqPrice({ long, entry: avg, qty, lev, mode: marginMode("av-mode"), wallet: marginMode("av-mode") === "cross" ? avgUsdIn("av-wallet") : 0 });
-    el.innerHTML = `<div class="muted small">① <b>지금 평단</b>과 <b>보유 수량</b>을 넣으면 물탄 뒤 평단·청산가·추천이 채워져요. 지금은 후보 가격과 닿을 확률만 보여드려요.</div>` +
+    el.innerHTML = `<div class="muted small">① <b>지금 평단</b>과 <b>보유 수량</b>을 넣으면 물탄 뒤 평단·청산가·후보 가격이 채워져요. 지금은 후보 가격과 닿을 확률만 보여드려요.</div>` +
       renderWhereToAdd({ long, p1: 0, q1: 0, q2: 0, lev, mark: p2, liqOf: liqOf0, dist: () => 0 });
     return;
   }
@@ -98,7 +98,7 @@ function renderAvg(sync = false) {
       html += `<div class="rk-line">평단을 <b>${usd(tgt)}</b>까지 ${long ? "내리려면" : "올리려면"} ${usd(p2)}에서 <b>${need < 0.01 ? need.toFixed(4) : need.toFixed(3)}개</b> 더 타야 해요 · 추가 증거금 ${money(needMargin)} · 그때 청산가 ${fmtLiq(liqOf(tgt, q1 + need))}</div>`;
     }
   }
-  // ───── 어디서 물탈까? 후보 가격 × 닿을 확률 × 물탄 뒤 상태 → 규칙으로 추천
+  // ───── 어디서 물탈까? 후보 가격 × 닿을 확률 × 물탄 뒤 상태 → 규칙으로 고름
   html += renderWhereToAdd({ long, p1, q1, q2: q2 > 0 ? q2 : q1, lev, mark, liqOf, dist });
   el.innerHTML = html;
 }
@@ -146,7 +146,7 @@ function renderWhereToAdd(o) {
   else if (fs?.level === "red") verdict = `<li class="ana-bad">🔴 지금은 쉬는 구간이라 <b>물타기 자체를 권하지 않아요.</b> 범위가 넓어지는 구간엔 어디서 타도 다시 밀릴 수 있어요.</li>`;
   else if (pick) verdict = `<li class="ana-good"><b>${label} 안이라면 ${usd(pick.px)}(${pick.name}) 근처가 가장 나아요.</b> 닿을 확률 ${Math.round(pick.touch * 100)}%, 물탄 뒤 평단 ${usd(pick.avg)}, 청산가 ${usd(pick.liq)}는 ${label} 95% 범위 밖이라 평소 출렁임엔 버텨요. 그 전에 손절가(허용 손실)부터 정해 두세요.</li>`;
   else verdict = `<li class="ana-bad"><b>조건을 만족하는 물타기 가격이 없어요.</b> 닿을 확률 30% 이상이면서 청산가가 안전한 후보가 없다는 뜻이에요 — 지금은 물타기보다 <b>손절이 싸요</b>. 레버리지를 낮추면 후보가 생길 수 있어요.</li>`;
-  // 분할: 추천 가격까지 3번 나눠 타면
+  // 분할: 고른 가격까지 3번 나눠 타면
   let split = "";
   if (pick) {
     const steps = [1 / 3, 2 / 3, 1].map((w) => mark + (pick.px - mark) * w);
@@ -157,7 +157,7 @@ function renderWhereToAdd(o) {
   return `<div class="label game-sub">🪣 어디서 물탈까? <span class="muted">· ${label} 기준 · 추가 ${q2.toFixed(4)}개 · 현재가 ${usd(mark)}</span></div>
     <div class="table-wrap"><table class="compact where wrap-m"><thead><tr><th>후보</th><th>가격</th><th>${label} 안에 닿을 확률</th><th>물탄 뒤 평단</th><th>물탄 뒤 청산가</th></tr></thead><tbody>${rows.map(tr).join("")}</tbody></table></div>
     <ul class="ana-diag rk-warn">${verdict}</ul>${split}
-    <div class="muted small">추천 규칙: 닿을 확률 30% 이상 + 물탄 뒤 청산가가 그 기간 95% 범위 밖인 후보 중 가장 깊은 가격. 확률은 변동성 기준 근사치이고, 큰 뉴스가 있으면 더 크게 움직여요.</div>`;
+    <div class="muted small">고르는 규칙: 닿을 확률 30% 이상 + 물탄 뒤 청산가가 그 기간 95% 범위 밖인 후보 중 가장 깊은 가격. 확률은 변동성 기준 근사치이고, 큰 뉴스가 있으면 더 크게 움직여요.</div>`;
 }
 
 // 입력 연결

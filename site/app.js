@@ -260,7 +260,6 @@ function renderKimp() {
 }
 
 // 통화를 바꾸면 금액이 들어간 화면을 모두 다시 그린다
-let lastPosData = null;
 function rerenderAll() {
   document.querySelectorAll("#cur-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cur === CUR));
   if (live != null) {
@@ -271,7 +270,6 @@ function rerenderAll() {
     render();
     renderTables();
   }
-  if (lastPosData) renderPositions(lastPosData);
   window.renderAnalysis?.(); // 통화가 바뀌면 분석 금액도 다시
   renderKimp();
   renderEth();
@@ -598,317 +596,11 @@ function renderPaper() {
   window.renderFilter?.();
 }
 
-// 📊 운영자 실전 포지션: Cloudflare Worker 가 비트겟 조회 전용 키로 읽어 정리한 값을 받는다
+// 숫자·금액 표기 도우미
 const num = (v, d = 2) => Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (v) => (krw() ? (v < 0 ? "-₩" : "₩") + Math.round(Math.abs(v) * FX).toLocaleString("ko-KR") : (v < 0 ? "-$" : "$") + num(Math.abs(v)));
 const signed = (v) => `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${money(v).replace("-", "−")}</span>`;
 const sideTag = (s) => `<span class="side-${s}">${s === "long" ? "롱" : "숏"}</span>`;
-const copyTag = (p) => (p.source === "copy" ? ` <span class="copy-tag">카피${p.trader ? " · " + p.trader : ""}</span>` : "");
-const shortTime = (ms) =>
-  new Date(Number(ms)).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-let posUpdated = 0;
-
-async function pollPositions() {
-  if (!window.POSITIONS_URL) return;
-  try {
-    const r = await fetch(window.POSITIONS_URL, { cache: "no-store" });
-    const d = await r.json();
-    if (!r.ok || d.error) throw new Error(d.error || r.status);
-    renderPositions(d);
-  } catch (e) {
-    $("mp-updated").textContent = "연결 실패, 다시 시도 중…";
-    if (!lastPosData) {
-      // 한 번도 못 받았으면 카드를 비워 둔 채 숨기지 말고 상태를 알려 준다
-      $("mypos").hidden = false;
-      $("mp-positions-m").innerHTML = `<div class="mp-empty">운영자 계좌 정보를 지금은 받을 수 없어요. 1분 안에 다시 시도해요.</div>`;
-      $("mp-positions").innerHTML = `<tbody><tr><td class="mp-empty">운영자 계좌 정보를 지금은 받을 수 없어요. 1분 안에 다시 시도해요.</td></tr></tbody>`;
-    }
-  }
-}
-
-function renderPositions(d) {
-  lastPosData = d;
-  window.renderRisk?.(true); // 총 자산이 들어오면 리스크 계산기 잔고 기본값으로
-  $("mypos").hidden = false;
-  posUpdated = d.updated;
-  const a = d.account || {};
-  $("mp-equity").textContent = a.equity != null ? money(a.equity) : "—";
-  // 카피트레이딩 계좌가 연결돼 있으면 총 자산을 일반 / 카피로 나눠 보여준다
-  $("mp-equity-split").textContent =
-    d.copy && d.copy.projects?.length && a.main_equity != null ? `일반 ${money(a.main_equity)} · 카피 ${money(d.copy.equity)}` : "";
-  renderCopyProjects(d.copy);
-  renderSeed(a.equity);
-  $("mp-available").textContent = a.available != null ? money(a.available) : "—";
-  $("mp-upnl").innerHTML = a.unrealized_pnl != null ? signed(a.unrealized_pnl) : "—";
-
-  const pos = d.positions || [];
-  lastPositions = pos;
-  if (report) renderLeverage(report.forecasts[freq]);
-  // 내 포지션과 카피 포지션을 나눠서 보여준다
-  const mine = pos.filter((p) => p.source !== "copy");
-  const copied = pos.filter((p) => p.source === "copy");
-  renderPosGroup("mp-positions", "mp-positions-m", "mp-pos-sum", mine, false, "지금은 내 포지션이 없어요 (관망 중)");
-  renderPosGroup("mp-copypos", "mp-copypos-m", "mp-copypos-sum", copied, true, "지금은 카피 포지션이 없어요");
-  $("mp-copypos-wrap").hidden = !d.copy?.projects?.length;
-
-  recentHistory = d.history || [];
-  renderHistory();
-  renderMonthly();
-  window.renderAnalysis?.();
-}
-
-// 🤝 카피트레이딩: 트레이더별 원금 → 현재 금액, 손익과 수익률
-// 원금은 비트겟의 누적 투자 금액, config.js 의 COPY_PRINCIPAL 에 값이 있으면 그 값을 쓴다
-function renderCopyProjects(copy) {
-  const el = $("mp-copy");
-  const list = copy?.projects || [];
-  if (!list.length) {
-    el.innerHTML = "";
-    return;
-  }
-  const override = window.COPY_PRINCIPAL || {};
-  let totP = 0, totV = 0, totVKnown = 0, unknown = 0;
-  const items = list.map((p) => {
-    const principal = override[p.id] ?? p.investment;
-    const value = p.value || 0;
-    totV += value;
-    if (!principal) {
-      unknown++;
-      return `<div class="copy-item"><b>${p.trader || p.id}</b>
-        <span>${money(value)}</span>
-        <span class="muted small">원금 정보 없음 <span title="비트겟이 원금을 0으로 줍니다. 원금을 출금한 경우일 수 있어요.">ⓘ</span></span></div>`;
-    }
-    totP += principal;
-    totVKnown += value;
-    const pnl = value - principal;
-    return `<div class="copy-item"><b>${p.trader || p.id}</b>
-      <span class="muted small">원금 ${money(principal)} → <b class="plain">${money(value)}</b></span>
-      <span>${signed(pnl)} <span class="${pnl >= 0 ? "pos" : "neg"} small">(${pct((pnl / principal) * 100, 1)})</span></span></div>`;
-  });
-  const totPnl = totVKnown - totP; // 원금을 아는 트레이더만으로 계산
-  const known = list.length - unknown;
-  el.innerHTML =
-    `<div class="label game-sub">🤝 카피트레이딩 (팔로우 ${list.length}명)</div>` +
-    `<div class="copy-total">원금 <b>${money(totP)}</b>${unknown ? `<span class="muted small"> (원금 모르는 ${unknown}명 제외)</span>` : ""} · 현재 <b>${money(totV)}</b>` +
-    (known ? ` · 손익 ${signed(totPnl)}` : "") + `</div>` +
-    `<div class="copy-list">${items.join("")}</div>`;
-}
-
-// 🏁 시드·출금 요약: 총 수익 = 누적 출금 + 현재 자산 − 시드 (값은 config.js 의 OPERATOR)
-// 입금·출금은 비트겟 지갑 기록(data/flows.json, 매시간 저장)에서 자동 집계. 파일이 없으면 config.js 의 OPERATOR 값으로
-let flowsData = null; // { updated, records: [{kind, coin, size, fee, t}] }
-
-async function loadFlows() {
-  try {
-    const r = await fetch("data/flows.json?t=" + Date.now(), { cache: "no-store" });
-    if (r.ok) flowsData = await r.json();
-  } catch (e) {}
-  if (lastPosData) renderSeed(lastPosData.account?.equity);
-}
-
-// 설정한 시작일(OPERATOR.since) 이후의 달러 입금·출금 합계
-function flowSummary() {
-  const o = window.OPERATOR || {};
-  if (!flowsData?.records?.length) return null;
-  const since = o.since ? Date.parse(o.since) : 0;
-  const stable = new Set(["USDT", "USDC", "USD"]);
-  const f = { deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: 0, last_withdrawal: null, errors: [] };
-  for (const r of flowsData.records) {
-    if (!r.t || r.t < since) continue;
-    if (!stable.has(r.coin)) { f.other++; continue; }
-    if (r.kind === "deposit") { f.deposits_usd += r.size; f.deposit_n++; }
-    else { f.withdrawals_usd += r.size; f.withdrawal_n++; f.last_withdrawal = Math.max(f.last_withdrawal || 0, r.t); }
-  }
-  return f;
-}
-
-function renderSeed(equity) {
-  const o = window.OPERATOR || {};
-  const box = $("mp-seed");
-  const f = flowSummary();
-  const auto = o.autoFlows === true && f && (f.deposits_usd > 0 || f.withdrawals_usd > 0);
-  const seed = auto && f.deposits_usd > 0 ? f.deposits_usd : o.seed;
-  const withdrawn = auto ? f.withdrawals_usd : o.withdrawn || 0;
-  if (!seed) return;
-  box.hidden = false;
-  const d = (ms) => { const k = new Date(ms + 9 * 3600e3); return `${k.getUTCMonth() + 1}/${k.getUTCDate()}`; };
-  let total = "";
-  if (equity != null) {
-    const profit = withdrawn + equity - seed;
-    total = `<div class="seed-total">총 수익 ${signed(profit)} <span class="${profit >= 0 ? "pos" : "neg"}">(${pct((profit / seed) * 100, 0)})</span>
-      <span class="muted small">= 누적 출금 ${usd(withdrawn)} + 현재 자산 ${money(equity)} − 누적 입금 ${usd(seed)}</span></div>`;
-  }
-  const src = auto
-    ? `<span class="muted small">· 비트겟 입출금 기록 자동 집계 (입금 ${f.deposit_n}건 · 출금 ${f.withdrawal_n}건${f.last_withdrawal ? ` · 마지막 출금 ${d(f.last_withdrawal)}` : ""})${f.other ? ` · 달러 외 코인 ${f.other}건은 제외` : ""}</span>`
-    : `<span class="muted small">· 운영자가 직접 적은 값</span>`;
-  box.innerHTML = `<div>🏁 누적 입금 <b>${usd(seed)}</b> · 누적 출금 <b class="pos">${usd(withdrawn)}</b> ${src}</div>${total}`;
-}
-
-// 🧾 최근 청산 기록: 보관 기록 + 실시간 최근 기록을 합쳐 7일/30일/90일 기간으로 보여준다
-let histDays = 7;
-
-function mergedTrades() {
-  const all = new Map();
-  for (const t of [...archive.trades, ...recentHistory]) {
-    if (!t.closed) continue;
-    all.set(t.id || `${t.symbol}-${t.closed}`, t);
-  }
-  return [...all.values()].sort((a, b) => b.closed - a.closed);
-}
-
-// 청산 기록 ROE: 비트겟 청산 기록에는 배율이 없어 '종목에 지금 설정된 배율'로 증거금(진입가×수량÷배율)을 추정한다
-function tradeRoe(h) {
-  const lev = h.lev || lastPosData?.leverage?.[h.symbol];
-  if (!lev || !h.entry || !h.size || h.net == null) return null;
-  return { roe: (h.net / ((h.entry * h.size) / lev)) * 100, lev };
-}
-function roeCell(h) {
-  const r = tradeRoe(h);
-  return r ? `<span class="${r.roe >= 0 ? "pos" : "neg"}" title="${r.lev}배 기준 · 수수료·펀딩 뺀 순손익 ÷ 증거금">${r.roe >= 0 ? "+" : ""}${r.roe.toFixed(1)}%</span>` : `<span class="muted">—</span>`;
-}
-
-function renderHistory() {
-  const from = Date.now() - histDays * 86400000;
-  const hist = mergedTrades().filter((t) => t.closed >= from);
-  document.querySelectorAll("#hist-period button").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === histDays));
-  const empty = `최근 ${histDays}일 동안 청산 기록이 없어요`;
-
-  $("mp-history").innerHTML = hist.length
-    ? `<thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>청산가</th><th>수량</th><th>순손익</th><th>ROE</th><th>수수료·펀딩</th><th>청산 시각</th></tr></thead><tbody>` +
-      hist.map((h) => `<tr><td>${h.symbol}</td><td>${sideTag(h.side)}</td><td>${num(h.entry)}</td><td>${num(h.exit)}</td><td>${h.size}</td>
-        <td>${signed(h.net)}</td><td>${roeCell(h)}</td><td>${money(h.fees)}</td><td>${shortTime(h.closed)}</td></tr>`).join("") +
-      `</tbody>` + historyTotal(hist)
-    : `<tbody><tr><td class="mp-empty">${empty}</td></tr></tbody>`;
-
-  if (!hist.length) {
-    $("mp-history-m").innerHTML = `<div class="mp-empty">${empty}</div>`;
-    return;
-  }
-  const t = historyStats(hist);
-  $("mp-history-m").innerHTML =
-    `<div class="pcard total"><div class="pcard-head"><div><b>합계 ${hist.length}건</b> · <span class="pos">${t.wins}승</span> <span class="neg">${t.losses}패</span> <span class="muted">(승률 ${t.rate}%)</span></div>
-      <div class="pcard-pnl">${signed(t.net)}<span class="muted">수수료 ${money(t.fees)}</span></div></div></div>` +
-    hist.map((h) => `<div class="hrow">
-        <div><b>${h.symbol}</b> ${sideTag(h.side)}<div class="muted small">${num(h.entry)} → ${num(h.exit)} · ${h.size}</div></div>
-        <div class="hrow-r">${signed(h.net)} ${roeCell(h)}<div class="muted small">${shortTime(h.closed)}</div></div>
-      </div>`).join("");
-}
-
-document.querySelectorAll("#hist-period button").forEach((b) =>
-  b.addEventListener("click", () => {
-    histDays = Number(b.dataset.days);
-    renderHistory();
-  })
-);
-
-// 📅 월별 성적: 저장소에 쌓아 둔 청산 기록(data/trades.json) + 실시간 최근 기록을 합쳐 한국 시간 월 단위로 집계
-let archive = { since: null, trades: [] };
-let recentHistory = [];
-
-async function loadTrades() {
-  loadFlows();
-  try {
-    const r = await fetch("data/trades.json?t=" + Date.now(), { cache: "no-store" });
-    if (r.ok) archive = await r.json();
-  } catch (e) {}
-  renderHistory();
-  renderMonthly();
-  window.renderAnalysis?.();
-}
-
-const kstMonth = (ms) => {
-  const d = new Date(Number(ms) + 9 * 3600 * 1000);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-};
-
-function renderMonthly() {
-  const all = new Map();
-  for (const t of [...archive.trades, ...recentHistory]) if (t.id && t.closed) all.set(t.id, t);
-  const el = $("mp-monthly");
-  if (!all.size) {
-    el.innerHTML = `<div class="mp-empty">기록을 모으는 중이에요</div>`;
-    return;
-  }
-  const months = new Map();
-  for (const t of all.values()) {
-    const k = kstMonth(t.closed);
-    const m = months.get(k) || { n: 0, win: 0, loss: 0, net: 0, fees: 0 };
-    m.n++;
-    if (t.net > 0) m.win++;
-    else if (t.net < 0) m.loss++;
-    m.net += t.net || 0;
-    m.fees += t.fees || 0;
-    months.set(k, m);
-  }
-  const keys = [...months.keys()].sort().reverse();
-  const maxAbs = Math.max(...keys.map((k) => Math.abs(months.get(k).net)), 1);
-  const tot = { n: 0, win: 0, loss: 0, net: 0, fees: 0 };
-  for (const m of months.values()) for (const k in tot) tot[k] += m[k];
-  const rate = (m) => (m.win + m.loss ? Math.round((m.win / (m.win + m.loss)) * 100) + "%" : "—");
-  const label = (k) => `${k.slice(0, 4)}년 ${Number(k.slice(5))}월`;
-  const bar = (v) => `<span class="mbar"><i class="${v >= 0 ? "up" : "down"}" style="width:${Math.round((Math.abs(v) / maxAbs) * 100)}%"></i></span>`;
-  el.innerHTML =
-    `<div class="table-wrap"><table class="compact monthly wrap-m"><thead><tr><th>월</th><th>거래</th><th>승률</th><th>순손익</th><th class="hide-m">수수료·펀딩</th></tr></thead><tbody>` +
-    keys.map((k) => {
-      const m = months.get(k);
-      return `<tr><td>${label(k)}</td><td>${m.n}건 <span class="muted small"><span class="pos">${m.win}승</span> <span class="neg">${m.loss}패</span></span></td>
-        <td>${rate(m)}</td><td>${signed(m.net)}${bar(m.net)}</td><td class="hide-m">${money(m.fees)}</td></tr>`;
-    }).join("") +
-    `</tbody><tfoot><tr class="total-row"><td>전체</td><td>${tot.n}건 <span class="muted small"><span class="pos">${tot.win}승</span> <span class="neg">${tot.loss}패</span></span></td>
-      <td>${rate(tot)}</td><td>${signed(tot.net)}</td><td class="hide-m">${money(tot.fees)}</td></tr></tfoot></table></div>`;
-  const since = archive.since || Math.min(...[...all.values()].map((t) => t.closed));
-  $("mp-monthly-since").textContent = `· ${shortTime(since).split(" ").slice(0, 2).join(" ")}부터 기록 (가장 오래된 달은 일부만 포함)`;
-}
-
-// 모바일: 표 대신 포지션 하나당 카드 하나 (가로 스크롤 없음)
-const mode = (m) => (m === "isolated" ? "격리" : m === "crossed" ? "교차" : "");
-const kv = (k, v) => `<div><span class="muted">${k}</span><b>${v}</b></div>`;
-
-// 포지션 묶음 하나(내 포지션 / 카피 포지션)를 PC 표 + 모바일 카드로 그린다
-function renderPosGroup(tableId, cardsId, sumId, list, isCopy, emptyText) {
-  const upnl = list.reduce((a, p) => a + (p.upnl || 0), 0);
-  $(sumId).innerHTML = list.length ? `· ${list.length}개 · 미실현 ${signed(upnl)}` : "";
-  const trader = (p) => (isCopy ? `<td class="muted">${p.trader || "—"}</td>` : "");
-  $(tableId).innerHTML = list.length
-    ? `<thead><tr><th>종목</th>${isCopy ? "<th>트레이더</th>" : ""}<th>방향</th><th>레버리지</th><th>수량</th><th>진입가</th><th>현재가</th>${isCopy ? "" : "<th>청산가</th>"}<th>증거금</th><th>손익</th><th>수익률</th><th>진입</th></tr></thead><tbody>` +
-      list.map((p) => `<tr><td>${p.symbol}</td>${trader(p)}<td>${sideTag(p.side)}</td><td>${p.leverage}x ${mode(p.margin_mode)}</td>
-        <td>${p.size}</td><td>${num(p.entry)}</td><td>${p.mark != null ? num(p.mark) : "—"}</td>${isCopy ? "" : `<td>${p.liq ? num(p.liq) : "—"}</td>`}<td>${p.margin != null ? money(p.margin) : "—"}</td>
-        <td>${p.upnl != null ? signed(p.upnl) : "—"}</td><td class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : "—"}</td><td>${p.opened ? shortTime(p.opened) : "—"}</td></tr>`).join("") +
-      `</tbody>`
-    : `<tbody><tr><td class="mp-empty">${emptyText}</td></tr></tbody>`;
-  $(cardsId).innerHTML = list.length
-    ? list.map((p) => `<div class="pcard">
-        <div class="pcard-head">
-          <div><b>${p.symbol}</b> ${sideTag(p.side)} <span class="muted">${p.leverage}x ${mode(p.margin_mode)}</span>${isCopy && p.trader ? `<div class="muted small">${p.trader}</div>` : ""}</div>
-          <div class="pcard-pnl">${p.upnl != null ? signed(p.upnl) : "—"}<span class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : ""}</span></div>
-        </div>
-        <div class="pcard-grid">
-          ${kv("진입가", num(p.entry))}${kv("현재가", p.mark != null ? num(p.mark) : "—")}
-          ${isCopy ? "" : kv("청산가", p.liq ? num(p.liq) : "—")}${kv("증거금", p.margin != null ? money(p.margin) : "—")}
-          ${kv("수량", p.size)}${kv("진입", p.opened ? shortTime(p.opened) : "—")}
-        </div></div>`).join("")
-    : `<div class="mp-empty">${emptyText}</div>`;
-}
-
-// 최근 청산 기록 합계: 승패, 순손익 합계, 수수료·펀딩 합계
-function historyStats(hist) {
-  const wins = hist.filter((h) => h.net > 0).length;
-  const losses = hist.filter((h) => h.net < 0).length;
-  const net = hist.reduce((a, h) => a + (h.net || 0), 0);
-  const fees = hist.reduce((a, h) => a + (h.fees || 0), 0);
-  const rate = wins + losses ? Math.round((wins / (wins + losses)) * 100) : 0;
-  return { wins, losses, net, fees, rate };
-}
-
-function historyTotal(hist) {
-  const t = historyStats(hist);
-  return `<tfoot><tr class="total-row"><td colspan="5">합계 ${hist.length}건 · <span class="pos">${t.wins}승</span> <span class="neg">${t.losses}패</span> (승률 ${t.rate}%)</td>
-    <td>${signed(t.net)}</td><td></td><td>${money(t.fees)}</td><td></td></tr></tfoot>`;
-}
-
-setInterval(() => {
-  if (posUpdated) $("mp-updated").textContent = `${Math.max(0, Math.round((Date.now() - posUpdated) / 1000))}초 전 업데이트`;
-}, 1000);
 
 // 그래프에는 최근 구간만 확대해서 보여준다
 const PAST = { "1h": 48, "1d": 60, "1w": 52 };
@@ -1096,22 +788,15 @@ document.querySelectorAll(".tabs button").forEach((b) =>
 pollReport().then(pollLive);
 setInterval(pollLive, 5000);
 loadFx();
-// Vercel 함수(fx·positions)는 탭이 보일 때만 부른다. 내려 둔 탭이 계속 부르면 Vercel 무료 CPU(월 4시간)를 다 쓴다.
+// Vercel 함수(fx)는 탭이 보일 때만 부른다. 내려 둔 탭이 계속 부르면 Vercel 무료 CPU(월 4시간)를 다 쓴다.
 // 다시 보이면 바로 새로 받는다 (아래 visibilitychange)
 setInterval(() => { if (!document.hidden) loadFx(); }, 10 * 1000); // 업비트 가격 때문에 10초마다 (환율은 서버에서 1분 단위)
 document.querySelectorAll("#cur-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cur === CUR));
 setInterval(tick, 1000);
-pollPositions();
-setInterval(() => { if (!document.hidden) pollPositions(); }, 5000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   loadFx();
-  pollPositions();
 });
-if (window.POSITIONS_URL) {
-  loadTrades();
-  setInterval(loadTrades, 10 * 60 * 1000);
-}
 
 // 👀 방문자 수: 브라우저마다 임의의 번호를 하나 만들어 같은 사람을 한 번만 센다 (개인정보 저장 없음)
 function visitorId() {

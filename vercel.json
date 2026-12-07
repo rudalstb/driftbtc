@@ -4,9 +4,6 @@
     "icn1"
   ],
   "functions": {
-    "api/positions.js": {
-      "maxDuration": 10
-    },
     "api/flows.js": {
       "maxDuration": 60
     },

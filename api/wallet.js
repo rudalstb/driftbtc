@@ -12,8 +12,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { redisConfig, redis } from "../lib/redis.js";
-import { bitgetGet } from "../worker/positions.js";
-import { env as bitgetEnv } from "./positions.js";
+import worker, { bitgetGet } from "../worker/positions.js";
+import { env as bitgetEnv } from "../lib/bitget-env.js";
 
 const TOKEN_DAYS = 30, MAX_FAILS = 5, LOCK_SEC = 15 * 60, MAX_PUSH = 300_000;
 const H = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
@@ -136,10 +136,11 @@ async function readUpbit() {
   };
 }
 
-async function readBitget(origin) {
+async function readBitget() {
   const out = {};
   try {
-    const r = await fetch(origin + "/api/positions", { headers: { origin: "https://rudalstb.github.io" } });
+    // 공개 주소(/api/positions)는 닫았다. 이 비공개 페이지는 서버 안에서 Worker 로직을 바로 부른다 (응답은 화면 밖으로 나가지 않는다)
+    const r = await worker.fetch(new Request("https://btc.rudals.app/api/positions-local", { headers: { origin: "https://btc.rudals.app" } }), bitgetEnv());
     const d = await r.json();
     if (d.error) throw new Error(d.error);
     Object.assign(out, { account: d.account, positions: d.positions || [], history: (d.history || []).slice(0, 20) });
@@ -153,8 +154,7 @@ async function readBitget(origin) {
 }
 
 async function snapshot() {
-  const origin = "https://" + (process.env.VERCEL_PROJECT_PRODUCTION_URL || "driftbtc.vercel.app");
-  const [upbit, bitget] = await Promise.all([readUpbit().catch((e) => ({ error: String(e.message || e) })), readBitget(origin)]);
+  const [upbit, bitget] = await Promise.all([readUpbit().catch((e) => ({ error: String(e.message || e) })), readBitget()]);
   let rate = upbit.usdt_krw;
   if (!rate) rate = (await upbitPrices(["USDT"])).USDT?.price ?? null;
   return { at: Date.now(), upbit, bitget, usdt_krw: rate };
