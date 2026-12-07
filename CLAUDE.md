@@ -16,7 +16,7 @@
 |---|---|---|
 | GitHub Actions `.github/workflows/forecast.yml` | 데이터 수집 → 예측 → 일지·가이드 → 텔레그램 알림 → 커밋 → GitHub Pages 배포 → 검색엔진 알림 | main 에 푸시하면 실행. 매시간 Cloudflare 가 깨움 |
 | GitHub Pages | `site/` (정적 사이트) | 위 워크플로가 배포 |
-| Vercel (서울) | `api/*.js` (포지션·푸시·방문 집계 등), `lib/` | main 푸시 때 Vercel 이 자동 배포. 주소 https://driftbtc.vercel.app |
+| Vercel (서울) | `api/router.js` (함수 하나가 모든 `/api/…` 를 받아 `lib/routes/*.js` 로 넘긴다), `lib/` | main 푸시 때 Vercel 이 자동 배포. 주소 https://driftbtc.vercel.app |
 | Cloudflare Worker | `worker/cron.js`(매시간 워크플로 실행), `worker/watch.js`(1분마다 급변 감시) | 저장소와 자동 연결 안 됨. 고치면 사용자가 Cloudflare 화면에 붙여 넣어야 한다 |
 
 비밀 값(거래소 키·텔레그램 토큰·푸시 키·Redis)은 GitHub·Vercel·Cloudflare 의 Secret 에만 있다. 찾지도, 출력하지도, 코드에 넣지도 않는다.
@@ -37,6 +37,7 @@ export PYTHONIOENCODING=utf-8
 
 ## 꼭 지킬 것
 
+- **API 를 더할 때 `api/` 에 파일을 새로 만들지 않는다.** Vercel 은 `api/` 바로 아래 파일 하나를 함수 하나로 세고, 무료(Hobby) 플랜은 배포마다 12개까지다. 처리기는 `lib/routes/<이름>.js` 에 만들고(GET·POST·OPTIONS 를 그대로 내보낸다), `api/router.js` 의 `ROUTES` 에 한 줄 등록하고, `vercel.json` 의 `rewrites` 에 `/api/<이름>` → `/api/router?fn=<이름>` 한 줄을 더한다. 주소는 그대로 `/api/<이름>` 이다.
 - **작업 전 `git pull --rebase`, 푸시 직전에도 다시.** 워크플로가 매시간 `forecast YYYY-MM-DD HH:MM UTC` 커밋을 main 에 올려 로컬은 늘 뒤처져 있다.
 - **main 푸시 = 바로 배포.** 워크플로가 돌고 사이트·Vercel 에 반영된다. 커밋·푸시는 사용자가 하라고 할 때만.
 - **자동으로 만드는 파일은 손으로 고치지 않는다.** 만드는 스크립트를 고친다.
@@ -54,7 +55,7 @@ export PYTHONIOENCODING=utf-8
 - 예측: `data.py`(수집) · `features.py` · `models.py` · `backtest.py` · `signals.py` · `forecast.py` · `eth.py`
 - 글: `pages.py`(고정 페이지·가이드·sitemap·RSS) · `daily.py` · `weekly.py` · `monthly.py` · `guide_og.py` · `daily_og.py`
 - 통계·기록: `history.py` · `jumps_stats.py` · `liq.py` · `kimp_hist.py` · `lab.py` · `collector.py` · `trades.py` · `flows.py` · `visits.py`
-- 알림: `notify.py`(텔레그램, 상태는 `site/data/notify_state.json`) · `alert_week.py` · `api/push.js`(웹 푸시) · `indexnow.py`(빙·네이버에 새 글 알림)
+- 알림: `notify.py`(텔레그램, 상태는 `site/data/notify_state.json`) · `alert_week.py` · `lib/routes/push.js`(웹 푸시) · `indexnow.py`(빙·네이버에 새 글 알림)
 - 사이트: `site/index.html` + `site/*.js` (빌드 없음), 글 페이지 공통 `site/page.js` · `site/page.css`, 설정 `site/config.js`
 - 검색: 구글은 `rudals.app` DNS 로 인증, 네이버는 `site/index.html` 메타 태그. `site/a5c37f57ba4c6c44ebca79eb26faa1f0.txt` 는 IndexNow 공개 키라 지우지 않는다.
 

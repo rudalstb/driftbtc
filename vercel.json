@@ -12,21 +12,67 @@
       }
     }
   ],
+  "rewrites": [
+    {
+      "source": "/api/acct",
+      "destination": "/api/router?fn=acct"
+    },
+    {
+      "source": "/api/flows",
+      "destination": "/api/router?fn=flows"
+    },
+    {
+      "source": "/api/fx",
+      "destination": "/api/router?fn=fx"
+    },
+    {
+      "source": "/api/news",
+      "destination": "/api/router?fn=news"
+    },
+    {
+      "source": "/api/nq",
+      "destination": "/api/router?fn=nq"
+    },
+    {
+      "source": "/api/positions",
+      "destination": "/api/router?fn=positions"
+    },
+    {
+      "source": "/api/push",
+      "destination": "/api/router?fn=push"
+    },
+    {
+      "source": "/api/say",
+      "destination": "/api/router?fn=say"
+    },
+    {
+      "source": "/api/snap",
+      "destination": "/api/router?fn=snap"
+    },
+    {
+      "source": "/api/upbit",
+      "destination": "/api/router?fn=upbit"
+    },
+    {
+      "source": "/api/visit",
+      "destination": "/api/router?fn=visit"
+    },
+    {
+      "source": "/api/wallet",
+      "destination": "/api/router?fn=wallet"
+    },
+    {
+      "source": "/api/week",
+      "destination": "/api/router?fn=week"
+    }
+  ],
   "functions": {
-    "api/positions.js": {
-      "maxDuration": 10,
-      "includeFiles": "acct/data/trades.json"
-    },
-    "api/acct.js": {
-      "maxDuration": 10,
-      "includeFiles": "acct/data/*.json"
-    },
-    "api/flows.js": {
-      "maxDuration": 60
-    },
-    "api/wallet.js": {
-      "maxDuration": 15,
-      "includeFiles": "lib/wallet.html"
+    "api/router.js": {
+      "maxDuration": 60,
+      "includeFiles": [
+        "acct/data/*.json",
+        "lib/wallet.html"
+      ]
     }
   }
 }
