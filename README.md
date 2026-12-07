@@ -40,6 +40,11 @@ python -m venv .venv
 | `backtest.py` | 블록 단위 재학습 걷기식 백테스트, MAPE·Diebold-Mariano·방향 적중률·구간 포함률 |
 | `forecast.py` | 실시간 예측: 현재가 중앙값 + GARCH 68/95% 부채꼴, 최근 표본 외 구간 기록 |
 | `site/` | 정적 사이트 (Chart.js, Binance 실시간 가격) |
+| `trades.py` · `flows.py` | 운영자 청산·입출금 기록 보관 → 출입증이 필요한 `/api/acct?action=save` 로 Redis(`acct:data:*`)에 저장 |
+| `lib/acct-data.js` | 보관본 읽기(Redis) · `?history=all` 응답에 90일 밖 옛 청산 기록 병합 |
+
+> 계좌 보관본(청산·입출금)은 이 저장소에 없다. 저장소가 공개라 파일로 커밋하면 그대로 내려가서,
+> 2026-12-08 부로 Vercel 환경의 Redis 로 옮겼다. 읽고 쓰려면 출입증(`WALLET_PASSWORD`)이 필요하다.
 
 ## 첫 결과 (2026-10-08 기준)
 

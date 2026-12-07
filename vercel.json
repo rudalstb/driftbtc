@@ -64,8 +64,7 @@
   ],
   "functions": {
     "api/router.js": {
-      "maxDuration": 60,
-      "includeFiles": "acct/data/*.json"
+      "maxDuration": 60
     },
     "api/wallet.js": {
       "maxDuration": 15,
