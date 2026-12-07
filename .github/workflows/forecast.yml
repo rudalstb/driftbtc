@@ -7,7 +7,7 @@ on:
     - cron: "2,17,32,47 * * * *"
   push:
     branches: [main]
-    paths-ignore: ["site/data/**", "reports/**"]
+    paths-ignore: ["site/data/**", "reports/**", "acct/data/**"]
   workflow_dispatch:
     # Cloudflare Cron(worker/cron.js)이 매시간 이 방식으로 실행시킨다. 새 캔들이 없으면 바로 끝난다
     inputs:
@@ -198,7 +198,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
-          git add site/data site/daily site/weekly site/monthly site/guide site/sitemap.xml site/rss.xml site/about.html site/faq.html site/privacy.html site/disclaimer.html reports/summary.json reports/signal_backtest.json reports/backtest_at.txt
+          git add site/data acct/data site/daily site/weekly site/monthly site/guide site/sitemap.xml site/rss.xml site/about.html site/faq.html site/privacy.html site/disclaimer.html reports/summary.json reports/signal_backtest.json reports/backtest_at.txt
           git diff --cached --quiet || git commit -m "forecast $(date -u +'%Y-%m-%d %H:%M') UTC"
           # 그 사이 다른 커밋이 올라오면 push 가 거절되므로 3번까지 다시 받아 올린다
           for i in 1 2 3; do git pull --rebase --autostash && git push && exit 0; sleep $((i * 5)); done; exit 1
