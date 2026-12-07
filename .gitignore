@@ -10,4 +10,6 @@ site/og.png
 /private/
 
 # 계좌 보관본(청산·입출금) — 2026-12-08 부로 Redis(acct:data:*)에 있다. 저장소가 public 이라 절대 커밋하지 않는다
-/acct/data/
+# (빈 .gitkeep 하나만 둔다 — 워크플로의 `git add … acct/data …` 가 없는 경로로 실패하지 않게. 데이터 파일은 아래 규칙으로 계속 무시된다)
+/acct/data/*
+!/acct/data/.gitkeep
