@@ -64,10 +64,6 @@
       "destination": "/api/router?fn=visit"
     },
     {
-      "source": "/api/wallet",
-      "destination": "/api/router?fn=wallet"
-    },
-    {
       "source": "/api/week",
       "destination": "/api/router?fn=week"
     }
@@ -75,10 +71,11 @@
   "functions": {
     "api/router.js": {
       "maxDuration": 60,
-      "includeFiles": [
-        "acct/data/*.json",
-        "lib/wallet.html"
-      ]
+      "includeFiles": "acct/data/*.json"
+    },
+    "api/wallet.js": {
+      "maxDuration": 15,
+      "includeFiles": "lib/wallet.html"
     }
   }
 }

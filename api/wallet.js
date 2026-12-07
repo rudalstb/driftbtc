@@ -11,9 +11,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { redisConfig, redis } from "../redis.js";
-import worker, { bitgetGet } from "../../worker/positions.js";
-import { env as bitgetEnv } from "../bitget-env.js";
+import { redisConfig, redis } from "../lib/redis.js";
+import worker, { bitgetGet } from "../worker/positions.js";
+import { env as bitgetEnv } from "../lib/bitget-env.js";
 
 const TOKEN_DAYS = 30, MAX_FAILS = 5, LOCK_SEC = 15 * 60, MAX_PUSH = 300_000;
 const H = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };

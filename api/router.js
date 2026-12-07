@@ -5,6 +5,9 @@
 //   /api/positions → /api/router?fn=positions
 // 처럼 넘겨 주므로 주소(/api/positions, /api/fx …)는 이전과 똑같고, 이 파일이 이름에 맞는 처리기를 부른다.
 //
+// 유일한 예외는 wallet(운영자 지갑 페이지)이다. HTML 파일(lib/wallet.html)을 함께 묶어야 해서
+// 예전처럼 api/wallet.js 로 따로 둔다 (함수 2개).
+//
 // 처리기는 예전 그대로 각자 GET·POST·OPTIONS 를 내보내고 응답 헤더(CORS·no-store·noindex·캐시)도
 // 각자 만든다. 여기서는 "어느 처리기를 부를지"만 정한다. 지원하지 않는 메서드는 예전처럼 405 다.
 import * as acct from "../lib/routes/acct.js";
@@ -18,10 +21,9 @@ import * as say from "../lib/routes/say.js";
 import * as snap from "../lib/routes/snap.js";
 import * as upbit from "../lib/routes/upbit.js";
 import * as visit from "../lib/routes/visit.js";
-import * as wallet from "../lib/routes/wallet.js";
 import * as week from "../lib/routes/week.js";
 
-const ROUTES = { acct, flows, fx, news, nq, positions, push, say, snap, upbit, visit, wallet, week };
+const ROUTES = { acct, flows, fx, news, nq, positions, push, say, snap, upbit, visit, week };
 
 const notFound = () =>
   new Response(JSON.stringify({ error: "없는 주소예요" }), {
