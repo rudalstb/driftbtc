@@ -1,6 +1,6 @@
 {
  "sig_1d": "short",
- "red": true,
+ "red": false,
  "brief_date": "2026-12-08",
  "liq_spike": "2026-12-08T14:00:00+00:00"
 }
