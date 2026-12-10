@@ -22,23 +22,24 @@
   .head-status .sep { color: var(--border); }
   #next-refresh { font-weight: 600; }
   #next-refresh.flash { color: var(--up); transition: color 0.15s ease; }
-  .account-btc-quote {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 12px;
-    padding: 14px 16px;
+  .account-quotes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
     margin-bottom: 12px;
-    border: 1px solid rgba(247, 147, 26, 0.42);
-    border-radius: 10px;
-    background: linear-gradient(110deg, rgba(247, 147, 26, 0.1), transparent 75%);
   }
-  .account-btc-price { color: var(--accent); font-size: clamp(30px, 5vw, 46px); font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
-  .account-btc-meta { padding-bottom: 3px; text-align: right; }
+  .account-quote { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
+  .account-quote .label { font-size: 11px; }
+  .account-quote-price { color: var(--accent); font-size: clamp(13px, 2.2vw, 21px); font-weight: 750; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .account-quote-change { min-height: 19px; margin-top: 3px; font-size: 12px; }
+  .account-quote-status { margin-top: 2px; font-size: 10px; line-height: 1.3; }
   @media (max-width: 720px) {
-    .account-btc-quote { align-items: flex-start; flex-direction: column; gap: 4px; }
-    .account-btc-price { font-size: clamp(27px, 8vw, 36px); }
-    .account-btc-meta { text-align: left; }
+    .account-quotes { gap: 6px; }
+    .account-quote { padding: 8px 6px; }
+    .account-quote .label { font-size: 10px; }
+    .account-quote-price { font-size: clamp(12px, 3.8vw, 16px); letter-spacing: -0.3px; }
+    .account-quote-change { font-size: 10px; }
+    .account-quote-status { font-size: 9px; }
   }
 </style>
 </head>
@@ -58,14 +59,24 @@
         <h2>💼 실전 계좌 <span class="exp live-tag">● 실시간</span></h2>
         <span class="muted small head-status"><span id="next-refresh">⏱ 5초 후 갱신</span><span class="sep">·</span><span id="mp-updated"></span></span>
       </div>
-      <div class="account-btc-quote">
-        <div>
-          <div class="label">BTC/USDT 현재 시세 <span class="dot"></span></div>
-          <div class="account-btc-price" id="btc-current-price">—</div>
+      <div class="account-quotes" aria-label="실시간 시세">
+        <div class="account-quote">
+          <div class="label">BTC/USDT <span class="dot"></span></div>
+          <div class="account-quote-price" id="btc-current-price">—</div>
+          <div class="account-quote-change" id="btc-current-change"></div>
+          <div class="muted account-quote-status" id="btc-current-status">바이낸스 · 약 5초 갱신</div>
         </div>
-        <div class="account-btc-meta">
-          <div id="btc-current-change"></div>
-          <div class="muted small" id="btc-current-status">바이낸스 현물 · 약 5초마다 갱신</div>
+        <div class="account-quote">
+          <div class="label">ETH/USDT <span class="dot"></span></div>
+          <div class="account-quote-price" id="eth-current-price">—</div>
+          <div class="account-quote-change" id="eth-current-change"></div>
+          <div class="muted account-quote-status" id="eth-current-status">바이낸스 · 약 5초 갱신</div>
+        </div>
+        <div class="account-quote">
+          <div class="label">NAS100 선물</div>
+          <div class="account-quote-price" id="nas-current-price">—</div>
+          <div class="account-quote-change" id="nas-current-change"></div>
+          <div class="muted account-quote-status" id="nas-current-status">약 10~15분 지연</div>
         </div>
       </div>
       <div class="seed-box" id="mp-seed" hidden></div>
@@ -112,10 +123,9 @@
 // 그대로 옮기고, 데이터만 출입증(Bearer) 인증이 필요한 /api/positions 에서 받는다.
 // 카피 포지션은 싣지 않는다(공개에서 빼기로 한 항목). 집계에서도 뺀다.
 const API = "https://driftbtc.vercel.app/api/positions";
-const BTC_TICKERS = [
-  "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
-  "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
-];
+const BTC_TICKERS = ["https://api.binance.com", "https://data-api.binance.vision"].map((host) => `${host}/api/v3/ticker/24hr?symbol=BTCUSDT`);
+const ETH_TICKERS = ["https://api.binance.com", "https://data-api.binance.vision"].map((host) => `${host}/api/v3/ticker/24hr?symbol=ETHUSDT`);
+const FX_API = "https://driftbtc.vercel.app/api/fx";
 const KEY = "driftbtc_acct_token";
 
 // 운영자 시드·출금 (원래 config.js 의 OPERATOR 값). 총 수익 = 누적 출금 + 현재 자산 − 누적 입금
@@ -142,33 +152,57 @@ let lastPosData = null, posUpdated = 0, recentHistory = [], hist90 = [], archive
 
 // ⏱ 자동 갱신 주기 — 화면의 카운트다운과 실제 폴링이 이 값 하나를 같이 쓴다
 const POLL_MS = 5000;
+const NAS_POLL_MS = 30_000;
 const TICK_MS = 1000;
 let nextPollAt = Date.now() + POLL_MS;
 let flashUntil = 0;
 let pollBusy = false;          // 지금 새로 받는 중인가(중복 요청 방지)
+let nasLastFetch = 0;
 
-async function loadBtcPrice() {
-  for (const url of BTC_TICKERS) {
+async function loadCryptoQuote(urls, symbol) {
+  const prefix = symbol.toLowerCase();
+  for (const url of urls) {
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) continue;
       const d = await r.json();
       const price = Number(d.lastPrice);
       if (!Number.isFinite(price) || price <= 0) continue;
-      $("btc-current-price").textContent = btcUsd(price);
+      $(`${prefix}-current-price`).textContent = btcUsd(price);
       const change = Number(d.priceChangePercent);
-      $("btc-current-change").innerHTML = Number.isFinite(change)
-        ? `<span class="${change >= 0 ? "pos" : "neg"}">24시간 ${pct(change, 2)}</span>`
-        : "";
-      $("btc-current-status").textContent = "바이낸스 현물 · 방금 갱신";
+      $(`${prefix}-current-change`).innerHTML = Number.isFinite(change)
+        ? `<span class="${change >= 0 ? "pos" : "neg"}">24시간 ${pct(change, 2)}</span>` : "";
+      $(`${prefix}-current-status`).textContent = "바이낸스 현물 · 방금 갱신";
       return;
     } catch (e) {
       // The backup public ticker is tried next.
     }
   }
-  $("btc-current-price").textContent = "연결 실패";
-  $("btc-current-change").textContent = "";
-  $("btc-current-status").textContent = "실시간 시세를 불러오지 못했어요";
+  $(`${prefix}-current-price`).textContent = "연결 실패";
+  $(`${prefix}-current-change`).textContent = "";
+  $(`${prefix}-current-status`).textContent = "시세 연결 실패";
+}
+
+async function loadNasdaqQuote() {
+  try {
+    const r = await fetch(FX_API, { cache: "no-store" });
+    const d = await r.json();
+    const q = d.nq;
+    const price = Number(q?.price), prev = Number(q?.prev), time = Number(q?.time);
+    if (!r.ok || !Number.isFinite(price) || price <= 0 || !Number.isFinite(prev) || prev <= 0 || !Number.isFinite(time) || time <= 0) {
+      throw new Error(d.error || "나스닥 시세 응답이 올바르지 않아요");
+    }
+    $("nas-current-price").textContent = price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const change = (price / prev - 1) * 100;
+    $("nas-current-change").innerHTML = `<span class="${change >= 0 ? "pos" : "neg"}">전일 대비 ${pct(change, 2)}</span>`;
+    const stamp = new Date(time).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const closed = Date.now() - time > 60 * 60 * 1000;
+    $("nas-current-status").textContent = `Yahoo · ${stamp} KST · ${closed ? "장 휴장" : "10~15분 지연"}`;
+  } catch (e) {
+    $("nas-current-price").textContent = "연결 실패";
+    $("nas-current-change").textContent = "";
+    $("nas-current-status").textContent = "나스닥 시세 연결 실패";
+  }
 }
 
 // ── 불러오기: 5초마다(화면이 보일 때만) 새로 받는다. 원래 탭과 같은 방식
@@ -494,7 +528,12 @@ async function refreshNow() {
   flashUntil = 0;
   const el = $("next-refresh");
   if (el) { el.textContent = "⏱ 갱신 중…"; el.classList.remove("flash"); }
-  const [ok] = await Promise.all([load(), loadBtcPrice()]);
+  const tasks = [load(), loadCryptoQuote(BTC_TICKERS, "BTC"), loadCryptoQuote(ETH_TICKERS, "ETH")];
+  if (Date.now() - nasLastFetch >= NAS_POLL_MS) {
+    nasLastFetch = Date.now();
+    tasks.push(loadNasdaqQuote());
+  }
+  const [ok] = await Promise.all(tasks);
   nextPollAt = Date.now() + POLL_MS; // 다음 갱신 시각은 '이번 갱신이 끝난 때'부터
   if (ok) flashUntil = Date.now() + 800;
   pollBusy = false;
