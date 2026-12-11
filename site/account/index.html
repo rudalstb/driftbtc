@@ -64,13 +64,13 @@
           <div class="label">BTC/USDT <span class="dot"></span></div>
           <div class="account-quote-price" id="btc-current-price">—</div>
           <div class="account-quote-change" id="btc-current-change"></div>
-          <div class="muted account-quote-status" id="btc-current-status">바이낸스 · 약 5초 갱신</div>
+          <div class="muted account-quote-status" id="btc-current-status">바이낸스 현물 · 실시간 연결 중</div>
         </div>
         <div class="account-quote">
           <div class="label">ETH/USDT <span class="dot"></span></div>
           <div class="account-quote-price" id="eth-current-price">—</div>
           <div class="account-quote-change" id="eth-current-change"></div>
-          <div class="muted account-quote-status" id="eth-current-status">바이낸스 · 약 5초 갱신</div>
+          <div class="muted account-quote-status" id="eth-current-status">바이낸스 현물 · 실시간 연결 중</div>
         </div>
         <div class="account-quote">
           <div class="label">NAS100 선물</div>
@@ -112,7 +112,7 @@
       <button class="rk-clear" id="refresh">새로고침</button>
       <button class="rk-clear" id="logout">로그아웃</button>
     </div>
-    <p class="muted small">5초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
+    <p class="muted small">시세·포지션 손익은 실시간 웹소켓으로, 계좌 잔고·증거금·청산가는 5초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
   </div>
 </main>
 
@@ -125,6 +125,11 @@
 const API = "https://driftbtc.vercel.app/api/positions";
 const BTC_TICKERS = ["https://api.binance.com", "https://data-api.binance.vision"].map((host) => `${host}/api/v3/ticker/24hr?symbol=BTCUSDT`);
 const ETH_TICKERS = ["https://api.binance.com", "https://data-api.binance.vision"].map((host) => `${host}/api/v3/ticker/24hr?symbol=ETHUSDT`);
+const SPOT_WS_URLS = [
+  "wss://stream.binance.com:9443/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+  "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+];
+const BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public";
 const FX_API = "https://driftbtc.vercel.app/api/fx";
 const KEY = "driftbtc_acct_token";
 
@@ -148,16 +153,185 @@ const shortTime = (ms) =>
 const token = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
 const setToken = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} };
 
-let lastPosData = null, posUpdated = 0, recentHistory = [], hist90 = [], archive = { since: null, trades: [] }, flowsData = null, histDays = 7, tradesLoaded = false;
+let lastPosData = null, lastMainPositions = [], posUpdated = 0, posReceivedAt = 0, recentHistory = [], hist90 = [], archive = { since: null, trades: [] }, flowsData = null, histDays = 7, tradesLoaded = false, lastTradeSig = "", refreshError = "", historyExpiryTimer = 0;
 
-// ⏱ 자동 갱신 주기 — 화면의 카운트다운과 실제 폴링이 이 값 하나를 같이 쓴다
+// ⏱ 자동 갱신 주기 — 계좌·증거금은 5초 폴링 유지, 시세·포지션 손익은 웹소켓으로 실시간 보간
 const POLL_MS = 5000;
 const NAS_POLL_MS = 30_000;
 const TICK_MS = 1000;
+const LIVE_PAINT_MS = 200;
 let nextPollAt = Date.now() + POLL_MS;
 let flashUntil = 0;
 let pollBusy = false;          // 지금 새로 받는 중인가(중복 요청 방지)
 let nasLastFetch = 0;
+
+// 📡 바이낸스 현물 웹소켓(miniTicker): 연결 중엔 REST 폴링을 건너뛰고 끊기면 5초 폴링으로 대체
+let spotWs = null, spotWsOk = false, spotWsIdx = 0, spotWsRetry = 0, spotRetryTimer = null, spotLastTick = 0, spotConnectedAt = 0;
+
+// 📡 비트겟 선물 공개 웹소켓(ticker): 보유 중인 포지션 종목의 markPrice 를 실시간으로 받아 uPnL 계산
+const bitgetMarks = new Map(); // symbol -> { mark, ts }
+let bgWs = null, bgWsOk = false, bgRetry = 0, bgRetryTimer = null, bgPingTimer = null, bgSubs = new Set(), bgPaintTimer = 0, bgLastPaint = 0, bgConnectedAt = 0, bgLastTick = 0;
+
+function paintCryptoQuote(symbol, price, change, statusText) {
+  const prefix = symbol.slice(0, 3).toLowerCase();
+  const priceEl = $(`${prefix}-current-price`);
+  if (!priceEl) return;
+  priceEl.textContent = btcUsd(price);
+  $(`${prefix}-current-change`).innerHTML = Number.isFinite(change)
+    ? `<span class="${change >= 0 ? "pos" : "neg"}">24시간 ${pct(change, 2)}</span>` : "";
+  $(`${prefix}-current-status`).textContent = statusText;
+}
+
+function disconnectSpotWs() {
+  if (spotRetryTimer) { clearTimeout(spotRetryTimer); spotRetryTimer = null; }
+  spotWsOk = false;
+  spotConnectedAt = 0;
+  spotLastTick = 0;
+  if (spotWs) {
+    const w = spotWs;
+    spotWs = null;
+    w.onopen = w.onmessage = w.onclose = w.onerror = null;
+    try { w.close(); } catch (e) {}
+  }
+}
+
+function connectSpotWs() {
+  if (spotWs || document.hidden || !token()) return;
+  const url = SPOT_WS_URLS[spotWsIdx % SPOT_WS_URLS.length];
+  try { spotWs = new WebSocket(url); } catch (e) { return; }
+  spotWs.onopen = () => { spotWsOk = true; spotConnectedAt = Date.now(); spotWsRetry = 0; };
+  spotWs.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    const d = msg?.data || msg;
+    if (!d?.s) return;
+    const price = Number(d.c);
+    const open = Number(d.o);
+    if (!Number.isFinite(price) || price <= 0) return;
+    const change = Number.isFinite(open) && open > 0 ? ((price - open) / open) * 100 : null;
+    spotLastTick = Date.now();
+    paintCryptoQuote(d.s, price, change, "바이낸스 현물 · 실시간");
+  };
+  spotWs.onclose = () => {
+    spotWs = null;
+    spotWsOk = false;
+    spotConnectedAt = 0;
+    spotLastTick = 0;
+    if (!document.hidden && token()) {
+      spotWsIdx++;
+      spotRetryTimer = setTimeout(() => { spotRetryTimer = null; connectSpotWs(); }, Math.min(30000, 2000 * 2 ** spotWsRetry++));
+    }
+  };
+  spotWs.onerror = () => { try { spotWs?.close(); } catch (e) {} };
+}
+
+function disconnectBitgetWs() {
+  if (bgRetryTimer) { clearTimeout(bgRetryTimer); bgRetryTimer = null; }
+  if (bgPingTimer) { clearInterval(bgPingTimer); bgPingTimer = null; }
+  if (bgPaintTimer) { clearTimeout(bgPaintTimer); bgPaintTimer = 0; }
+  bgWsOk = false;
+  bgConnectedAt = 0;
+  bgLastTick = 0;
+  if (bgWs) {
+    const w = bgWs;
+    bgWs = null;
+    w.onopen = w.onmessage = w.onclose = w.onerror = null;
+    try { w.close(); } catch (e) {}
+  }
+}
+
+function scheduleLivePositions() {
+  if (!lastPosData || !lastMainPositions.length) return;
+  const elapsed = Date.now() - bgLastPaint;
+  if (elapsed >= LIVE_PAINT_MS) {
+    if (bgPaintTimer) { clearTimeout(bgPaintTimer); bgPaintTimer = 0; }
+    bgLastPaint = Date.now();
+    paintLivePositions();
+    return;
+  }
+  if (bgPaintTimer) return;
+  bgPaintTimer = setTimeout(() => {
+    bgPaintTimer = 0;
+    bgLastPaint = Date.now();
+    paintLivePositions();
+  }, LIVE_PAINT_MS - elapsed);
+}
+
+function sendBitgetSub(op, symbols) {
+  if (!bgWs || bgWs.readyState !== 1 || !symbols.length) return;
+  bgWs.send(JSON.stringify({
+    op,
+    args: symbols.map((instId) => ({ instType: "USDT-FUTURES", channel: "ticker", instId })),
+  }));
+}
+
+function connectBitgetWs() {
+  if (bgWs || !bgSubs.size || document.hidden || !token()) return;
+  try { bgWs = new WebSocket(BITGET_WS_URL); } catch (e) { return; }
+  bgWs.onopen = () => {
+    bgWsOk = true;
+    bgConnectedAt = Date.now();
+    bgLastTick = 0;
+    bgRetry = 0;
+    sendBitgetSub("subscribe", [...bgSubs]);
+    bgPingTimer = setInterval(() => {
+      if (bgWs && bgWs.readyState === 1) bgWs.send("ping");
+    }, 25000);
+  };
+  bgWs.onmessage = (ev) => {
+    if (ev.data === "pong") return;
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (!Array.isArray(msg?.data)) return;
+    let changed = false;
+    const now = Date.now();
+    for (const item of msg.data) {
+      const sym = item.instId || item.symbol;
+      const mark = Number(item.markPrice) || Number(item.lastPr);
+      if (!sym || !Number.isFinite(mark) || mark <= 0) continue;
+      bitgetMarks.set(sym, { mark, ts: now });
+      changed = true;
+    }
+    if (changed) {
+      bgLastTick = now;
+      scheduleLivePositions();
+    }
+  };
+  bgWs.onclose = () => {
+    if (bgPingTimer) { clearInterval(bgPingTimer); bgPingTimer = null; }
+    bgWs = null;
+    bgWsOk = false;
+    bgConnectedAt = 0;
+    bgLastTick = 0;
+    if (bgSubs.size && !document.hidden && token()) {
+      bgRetryTimer = setTimeout(() => { bgRetryTimer = null; connectBitgetWs(); }, Math.min(30000, 2000 * 2 ** bgRetry++));
+    }
+  };
+  bgWs.onerror = () => { try { bgWs?.close(); } catch (e) {} };
+}
+
+function syncBitgetWs(symbols) {
+  const next = new Set(symbols);
+  if (!next.size || document.hidden || !token()) {
+    bgSubs = next;
+    disconnectBitgetWs();
+    return;
+  }
+  const bgActivity = bgLastTick || bgConnectedAt;
+  if (bgWsOk && bgWs?.readyState === 1 && bgActivity && Date.now() - bgActivity > 30000) bgWs.close();
+  if (!bgWs) {
+    bgSubs = next;
+    connectBitgetWs();
+    return;
+  }
+  if (bgWs.readyState === 1) {
+    const removed = [...bgSubs].filter((s) => !next.has(s));
+    const added = [...next].filter((s) => !bgSubs.has(s));
+    sendBitgetSub("unsubscribe", removed);
+    sendBitgetSub("subscribe", added);
+  }
+  bgSubs = next;
+}
 
 async function loadCryptoQuote(urls, symbol) {
   const prefix = symbol.toLowerCase();
@@ -168,11 +342,8 @@ async function loadCryptoQuote(urls, symbol) {
       const d = await r.json();
       const price = Number(d.lastPrice);
       if (!Number.isFinite(price) || price <= 0) continue;
-      $(`${prefix}-current-price`).textContent = btcUsd(price);
       const change = Number(d.priceChangePercent);
-      $(`${prefix}-current-change`).innerHTML = Number.isFinite(change)
-        ? `<span class="${change >= 0 ? "pos" : "neg"}">24시간 ${pct(change, 2)}</span>` : "";
-      $(`${prefix}-current-status`).textContent = "바이낸스 현물 · 방금 갱신";
+      paintCryptoQuote(symbol + "USDT", price, Number.isFinite(change) ? change : null, "바이낸스 현물 · 방금 갱신");
       return;
     } catch (e) {
       // The backup public ticker is tried next.
@@ -214,40 +385,98 @@ async function load() {
     r = await fetch(API, { headers: { authorization: "Bearer " + t }, cache: "no-store" });
     d = await r.json();
   } catch (e) {
-    $("mp-updated").textContent = "연결 실패, 다시 시도 중…";
+    refreshError = "연결 실패, 다시 시도 중…";
+    $("mp-updated").textContent = refreshError;
     return false;
   }
-  if (r.status === 401) { setToken(""); showLogin(d.error === "login" ? "다시 로그인해 주세요." : ""); return false; }
-  if (!r.ok || d.error) { $("mp-updated").textContent = "불러오지 못했어요: " + (d.error || r.status); return false; }
+  if (r.status === 401) {
+    disconnectSpotWs();
+    disconnectBitgetWs();
+    lastPosData = null;
+    lastMainPositions = [];
+    lastTradeSig = "";
+    refreshError = "";
+    setToken("");
+    showLogin(d.error === "login" ? "다시 로그인해 주세요." : "");
+    return false;
+  }
+  if (!r.ok || d.error) {
+    refreshError = "불러오지 못했어요: " + (d.error || r.status);
+    $("mp-updated").textContent = refreshError;
+    return false;
+  }
+  refreshError = "";
   renderPositions(d);
   if (!tradesLoaded) { tradesLoaded = true; loadTrades(); }
   return true;
 }
 
-// 📊 계좌·포지션·청산 기록 그리기 (원래 app.js 의 renderPositions 에서 카피 포지션 부분만 뺀 것)
-function renderPositions(d) {
-  lastPosData = d;
-  $("login").hidden = true;
-  $("view").hidden = false;
-  $("mypos").hidden = false;
-  posUpdated = d.updated;
-  const a = d.account || {};
-  // 카피 포지션을 싣지 않으므로 총 자산도 일반 계좌(main) 기준으로 보여준다
-  const equity = a.main_equity ?? a.equity;
+// 실시간 웹소켓 markPrice 가 서버 응답 이후에 들어왔으면 그 변동분만큼 손익·총 자산을 브라우저에서 즉시 보간한다
+function livePosition(p) {
+  const live = bitgetMarks.get(p.symbol);
+  const baseAt = lastPosData?.updated || posReceivedAt;
+  const useLive = Boolean(live && live.ts >= baseAt && Date.now() - live.ts < 15000);
+  if (!useLive) return p;
+  const mark = live.mark;
+  const dir = p.side === "short" ? -1 : 1;
+  const upnl = p.upnl != null && p.mark != null && p.size != null
+    ? p.upnl + (mark - p.mark) * p.size * dir
+    : p.entry != null && p.size != null
+      ? (mark - p.entry) * p.size * dir
+      : p.upnl;
+  const roe_pct = p.margin > 0 && upnl != null ? (upnl / p.margin) * 100 : p.roe_pct;
+  return { ...p, mark, upnl, roe_pct };
+}
+
+function paintLivePositions() {
+  if (!lastPosData) return;
+  const a = lastPosData.account || {};
+  const liveList = lastMainPositions.map(livePosition);
+  const baseUpnl = lastMainPositions.reduce((s, p) => s + (p.upnl || 0), 0);
+  const liveUpnl = liveList.reduce((s, p) => s + (p.upnl || 0), 0);
+  const baseEquity = a.main_equity ?? a.equity;
+  const equity = baseEquity != null ? baseEquity + (liveUpnl - baseUpnl) : null;
+
   $("mp-equity").textContent = equity != null ? money(equity) : "—";
   $("mp-equity-split").textContent = "";
   renderSeed(equity);
   $("mp-available").textContent = a.available != null ? money(a.available) : "—";
+  $("mp-upnl").innerHTML = signed(liveUpnl);
+  renderPosGroup(liveList);
+}
 
-  const mine = (d.positions || []).filter((p) => p.source !== "copy");
-  const upnl = mine.reduce((s, p) => s + (p.upnl || 0), 0);
-  $("mp-upnl").innerHTML = signed(upnl);
+// 청산 기록·월별·매매 해부는 기록이 바뀔 때만 다시 그려 5초 폴링 때마다 차트를 새로 만들지 않는다
+function tradeSig() {
+  const list = mergedTrades();
+  const trades = list.map((t) => [t.id, t.symbol, t.side, t.entry, t.exit, t.size, t.pnl, t.net, t.fees, t.opened, t.closed, t.lev]);
+  const leverage = Object.entries(lastPosData?.leverage || {}).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([archive.since || null, trades, leverage]);
+}
 
-  renderPosGroup(mine);
-  recentHistory = d.history || [];
+function renderClosedTradesIfChanged(force = false) {
+  const sig = tradeSig();
+  if (!force && sig === lastTradeSig) return;
+  lastTradeSig = sig;
   renderHistory();
   renderMonthly();
   renderAnalysis();
+}
+
+// 📊 계좌·포지션·청산 기록 그리기 (원래 app.js 의 renderPositions 에서 카피 포지션 부분만 뺀 것)
+function renderPositions(d) {
+  lastPosData = d;
+  posReceivedAt = Date.now();
+  $("login").hidden = true;
+  $("view").hidden = false;
+  $("mypos").hidden = false;
+  posUpdated = d.updated;
+  lastMainPositions = (d.positions || []).filter((p) => p.source !== "copy");
+
+  syncBitgetWs(lastMainPositions.map((p) => p.symbol).filter(Boolean));
+  paintLivePositions();
+
+  recentHistory = d.history || [];
+  renderClosedTradesIfChanged();
 }
 
 // 🏁 시드·출금 요약 (원래 renderSeed 그대로)
@@ -335,8 +564,16 @@ function historyTotal(hist) {
 }
 
 function renderHistory() {
+  if (historyExpiryTimer) { clearTimeout(historyExpiryTimer); historyExpiryTimer = 0; }
   const from = Date.now() - histDays * 86400000;
   const hist = mergedTrades().filter((t) => t.closed >= from);
+  if (hist.length) {
+    const expiresAt = hist[hist.length - 1].closed + histDays * 86400000;
+    historyExpiryTimer = setTimeout(() => {
+      historyExpiryTimer = 0;
+      renderHistory();
+    }, Math.max(0, expiresAt - Date.now() + 1));
+  }
   document.querySelectorAll("#hist-period button").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === histDays));
   const empty = `최근 ${histDays}일 동안 청산 기록이 없어요`;
 
@@ -471,9 +708,7 @@ async function loadTrades() {
       }
     } catch (e) {}
   }
-  renderHistory();
-  renderMonthly();
-  renderAnalysis();
+  renderClosedTradesIfChanged();
 }
 
 // ── 로그인 / 로그아웃
@@ -505,7 +740,15 @@ $("login").addEventListener("submit", async (e) => {
 });
 
 $("refresh").addEventListener("click", refreshNow);
-$("logout").addEventListener("click", () => { setToken(""); showLogin("로그아웃했어요."); });
+$("logout").addEventListener("click", () => {
+  disconnectSpotWs();
+  disconnectBitgetWs();
+  lastPosData = null;
+  lastMainPositions = [];
+  lastTradeSig = "";
+  setToken("");
+  showLogin("로그아웃했어요.");
+});
 
 // ⏱ 다음 갱신까지 남은 초: 실제 폴링과 같은 타이머로 센다 (숫자와 동작이 어긋나지 않게)
 function paintCountdown() {
@@ -523,33 +766,56 @@ function paintCountdown() {
 // 갱신 한 번: 받는 동안 '갱신 중', 다 받으면 잠깐 '갱신됨' 뒤에 5초부터 다시 센다
 async function refreshNow() {
   if (!token()) { showLogin(); return; }
+  connectSpotWs();
   if (pollBusy) return;
   pollBusy = true;
   flashUntil = 0;
   const el = $("next-refresh");
   if (el) { el.textContent = "⏱ 갱신 중…"; el.classList.remove("flash"); }
-  const tasks = [load(), loadCryptoQuote(BTC_TICKERS, "BTC"), loadCryptoQuote(ETH_TICKERS, "ETH")];
+  const tasks = [load()];
+  // 바이낸스 웹소켓이 정상 수신 중이면 5초마다 REST 시세 요청을 생략한다
+  const spotFresh = spotWsOk && spotLastTick > 0 && Date.now() - spotLastTick <= 10000;
+  if (!spotFresh) {
+    const spotActivity = spotLastTick || spotConnectedAt;
+    if (spotWsOk && spotActivity && Date.now() - spotActivity > 15000) spotWs?.close();
+    tasks.push(loadCryptoQuote(BTC_TICKERS, "BTC"), loadCryptoQuote(ETH_TICKERS, "ETH"));
+  }
   if (Date.now() - nasLastFetch >= NAS_POLL_MS) {
     nasLastFetch = Date.now();
     tasks.push(loadNasdaqQuote());
   }
-  const [ok] = await Promise.all(tasks);
-  nextPollAt = Date.now() + POLL_MS; // 다음 갱신 시각은 '이번 갱신이 끝난 때'부터
-  if (ok) flashUntil = Date.now() + 800;
-  pollBusy = false;
-  paintCountdown();
+  try {
+    const [ok] = await Promise.all(tasks);
+    if (ok) flashUntil = Date.now() + 800;
+  } catch (e) {
+    refreshError = `갱신 처리 실패: ${String(e?.message || e)}`;
+    $("mp-updated").textContent = refreshError;
+    console.error("Account refresh failed", e);
+  } finally {
+    nextPollAt = Date.now() + POLL_MS; // 다음 갱신 시각은 '이번 갱신이 끝난 때'부터
+    pollBusy = false;
+    paintCountdown();
+  }
 }
 
 // 1초마다: '몇 초 전 업데이트' + 카운트다운, 0초가 되면 그때 실제로 새로 받는다
 setInterval(() => {
-  if (posUpdated) $("mp-updated").textContent = `${Math.max(0, Math.round((Date.now() - posUpdated) / 1000))}초 전 업데이트`;
+  if (refreshError) $("mp-updated").textContent = refreshError;
+  else if (posUpdated) $("mp-updated").textContent = `${Math.max(0, Math.round((Date.now() - posUpdated) / 1000))}초 전 업데이트`;
   if (document.hidden || pollBusy) { paintCountdown(); return; }
   if (token() && Date.now() >= nextPollAt) { refreshNow(); return; }
   paintCountdown();
 }, TICK_MS);
-// 화면이 다시 보이면 바로 받고 카운트다운도 다시 센다
+// 화면이 다시 보이면 바로 받고 웹소켓·카운트다운도 다시 켠다
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && token()) refreshNow();
+  if (document.hidden) {
+    disconnectSpotWs();
+    disconnectBitgetWs();
+  } else if (token()) {
+    connectSpotWs();
+    syncBitgetWs(lastMainPositions.map((p) => p.symbol).filter(Boolean));
+    refreshNow();
+  }
   paintCountdown();
 });
 // 10분마다 청산 기록 (원래 탭은 data/trades.json 을 10분마다 다시 받았다)
