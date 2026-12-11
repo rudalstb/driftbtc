@@ -3,6 +3,14 @@ const TICKERS = [
   "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
   "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
 ];
+const ETH_TICKERS = [
+  "https://api.binance.com/api/v3/ticker/24hr?symbol=ETHUSDT",
+  "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=ETHUSDT",
+];
+const SPOT_WS_URLS = [
+  "wss://stream.binance.com:9443/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+  "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+];
 const UNIT = { "1h": "1시간", "1d": "1일", "1w": "1주" };
 const MODEL_NAME = { naive: "기준선", drift: "Drift", ridge: "Ridge", lgbm: "LightGBM" };
 
@@ -118,26 +126,113 @@ async function pollReport() {
   setTimeout(pollReport, overdue ? 60 * 1000 : 5 * 60 * 1000);
 }
 
+let spotWs = null, spotWsOk = false, spotWsIdx = 0, spotWsRetry = 0, spotRetryTimer = null, spotConnectTimer = null, spotConnectedAt = 0;
+const spotLastTicks = { BTC: 0, ETH: 0 };
+
+function retrySpotWs() {
+  if (spotRetryTimer || document.hidden) return;
+  spotRetryTimer = setTimeout(() => {
+    spotRetryTimer = null;
+    connectSpotWs();
+  }, Math.min(30000, 2000 * 2 ** spotWsRetry++));
+}
+
+function disconnectSpotWs() {
+  if (spotRetryTimer) { clearTimeout(spotRetryTimer); spotRetryTimer = null; }
+  if (spotConnectTimer) { clearTimeout(spotConnectTimer); spotConnectTimer = null; }
+  spotWsOk = false;
+  spotConnectedAt = 0;
+  spotLastTicks.BTC = spotLastTicks.ETH = 0;
+  if (spotWs) {
+    const ws = spotWs;
+    spotWs = null;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch (e) {}
+  }
+}
+
+function connectSpotWs() {
+  if (spotWs || document.hidden) return;
+  try { spotWs = new WebSocket(SPOT_WS_URLS[spotWsIdx % SPOT_WS_URLS.length]); }
+  catch (e) { retrySpotWs(); return; }
+  spotConnectTimer = setTimeout(() => {
+    spotConnectTimer = null;
+    if (spotWs?.readyState === 0) spotWs.close();
+  }, 15000);
+  spotWs.onopen = () => {
+    if (spotConnectTimer) { clearTimeout(spotConnectTimer); spotConnectTimer = null; }
+    spotWsOk = true;
+    spotConnectedAt = Date.now();
+    spotWsRetry = 0;
+  };
+  spotWs.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    const d = msg?.data || msg;
+    const price = Number(d?.c), open = Number(d?.o);
+    if (!d?.s || !Number.isFinite(price) || price <= 0) return;
+    const change = Number.isFinite(open) && open > 0 ? ((price - open) / open) * 100 : null;
+    if (d.s === "BTCUSDT") {
+      spotLastTicks.BTC = Date.now();
+      updateBtcQuote(price, change);
+    } else if (d.s === "ETHUSDT") {
+      spotLastTicks.ETH = Date.now();
+      eth = { price, chg: change };
+      renderEth();
+    }
+  };
+  spotWs.onclose = () => {
+    if (spotConnectTimer) { clearTimeout(spotConnectTimer); spotConnectTimer = null; }
+    spotWs = null;
+    spotWsOk = false;
+    spotConnectedAt = 0;
+    spotLastTicks.BTC = spotLastTicks.ETH = 0;
+    if (!document.hidden) {
+      spotWsIdx++;
+      retrySpotWs();
+    }
+  };
+  spotWs.onerror = () => { try { spotWs?.close(); } catch (e) {} };
+}
+
+function spotQuoteFresh(symbol) {
+  const now = Date.now();
+  const lastTick = spotLastTicks[symbol];
+  if (spotWsOk && lastTick && now - lastTick <= 10000) return true;
+  const lastActivity = lastTick || spotConnectedAt;
+  if (spotWsOk && lastActivity && now - lastActivity > 15000) spotWs?.close();
+  return false;
+}
+
+function updateBtcQuote(price, change) {
+  const prev = live;
+  live = price;
+  if (Number.isFinite(change)) $("btc-chg").innerHTML = chgTag(change);
+  $("live-price").textContent = usd(live);
+  // 가격이 그대로면 직전 방향 표시를 유지한다
+  if (prev != null && Math.round(prev) !== Math.round(live)) titleArrow = live > prev ? " ▲" : " ▼";
+  document.title = `${usd(live)}${titleArrow} · BTC Agent`;
+  renderLive();
+  renderKimp();
+  renderCalc();
+}
+
 async function pollLive() {
+  if (document.hidden || spotQuoteFresh("BTC")) return;
+  const requestAt = Date.now();
   for (const url of TICKERS) {
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) continue;
-      const prev = live;
       const j = await r.json();
-      live = parseFloat(j.lastPrice ?? j.price);
-      if (j.priceChangePercent != null) $("btc-chg").innerHTML = chgTag(Number(j.priceChangePercent));
-      $("live-price").textContent = usd(live);
-      // 가격이 그대로면 직전 방향 표시를 유지한다
-      if (prev != null && Math.round(prev) !== Math.round(live)) titleArrow = live > prev ? " ▲" : " ▼";
-      document.title = `${usd(live)}${titleArrow} · BTC Agent`;
-      renderLive();
-      renderKimp();
-      renderCalc();
+      const price = Number(j.lastPrice ?? j.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      if (spotLastTicks.BTC > requestAt && Date.now() - spotLastTicks.BTC <= 10000) return;
+      updateBtcQuote(price, Number(j.priceChangePercent));
       return;
     } catch (e) {}
   }
-  $("live-price").textContent = "연결 실패";
+  if (!spotQuoteFresh("BTC")) $("live-price").textContent = "연결 실패";
 }
 
 // 🇰🇷 김치 프리미엄 = 업비트 원화 가격 ÷ (바이낸스 달러 가격 × 환율) − 1
@@ -183,12 +278,17 @@ function renderNq() {
 let eth = null; // { price, chg }
 
 async function pollEth() {
-  for (const host of ["https://api.binance.com", "https://data-api.binance.vision"]) {
+  if (document.hidden || spotQuoteFresh("ETH")) return;
+  const requestAt = Date.now();
+  for (const url of ETH_TICKERS) {
     try {
-      const r = await fetch(host + "/api/v3/ticker/24hr?symbol=ETHUSDT", { cache: "no-store" });
+      const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) continue;
       const j = await r.json();
-      eth = { price: Number(j.lastPrice), chg: Number(j.priceChangePercent) };
+      const price = Number(j.lastPrice);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      if (spotLastTicks.ETH > requestAt && Date.now() - spotLastTicks.ETH <= 10000) return;
+      eth = { price, chg: Number(j.priceChangePercent) };
       renderEth();
       return;
     } catch (e) {}
@@ -784,6 +884,7 @@ document.querySelectorAll(".tabs button").forEach((b) =>
   })
 );
 
+connectSpotWs();
 pollReport().then(pollLive);
 setInterval(pollLive, 5000);
 loadFx();
@@ -793,7 +894,13 @@ setInterval(() => { if (!document.hidden) loadFx(); }, 10 * 1000); // 업비트 
 document.querySelectorAll("#cur-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cur === CUR));
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+  if (document.hidden) {
+    disconnectSpotWs();
+    return;
+  }
+  connectSpotWs();
+  pollLive();
+  pollEth();
   loadFx();
 });
 
