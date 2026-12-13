@@ -47,7 +47,7 @@
 <main>
   <form id="login" class="card" hidden>
     <h2>🔒 내 계좌</h2>
-    <p class="muted small" style="margin:0">비공개 페이지예요. 비밀번호를 넣으면 비트겟 계좌·포지션·청산가가 보여요.</p>
+    <p class="muted small" style="margin:0">비공개 페이지예요. 비밀번호를 넣으면 비트겟·바이낸스 선물 계좌·포지션·청산가가 보여요.</p>
     <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
     <button type="submit" id="login-btn" class="say-btn">보기</button>
     <p class="warn small" id="login-msg" style="margin:8px 0 0"></p>
@@ -88,6 +88,15 @@
       <div class="label game-sub">👤 내 포지션 <span id="mp-pos-sum"></span></div>
       <div class="table-wrap pc-only"><table id="mp-positions" class="compact"></table></div>
       <div id="mp-positions-m" class="m-only"></div>
+      <div class="label game-sub">🟡 바이낸스 선물 <span id="bn-pos-sum"></span></div>
+      <div class="mp-stats" id="bn-stats" hidden>
+        <div><div class="label">총 자산</div><div class="strong" id="bn-equity">—</div></div>
+        <div><div class="label">사용 가능</div><div class="strong" id="bn-available">—</div></div>
+        <div><div class="label">미실현 손익</div><div class="strong" id="bn-upnl">—</div></div>
+      </div>
+      <div class="table-wrap pc-only"><table id="bn-positions" class="compact"></table></div>
+      <div id="bn-positions-m" class="m-only"></div>
+      <p class="muted small" id="bn-note" hidden></p>
       <details class="more" open id="mp-more">
         <summary>🔍 운영자 매매 해부 · 월별 성적 · 청산 기록</summary>
         <div class="label game-sub">운영자 매매 해부 <span class="muted" id="mp-analysis-since"></span></div>
@@ -105,7 +114,7 @@
         <div class="table-wrap pc-only"><table id="mp-history" class="compact"></table></div>
         <div id="mp-history-m" class="m-only"></div>
       </details>
-      <p class="muted small" id="mp-note">비트겟 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록의 ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
+      <p class="muted small" id="mp-note">비트겟·바이낸스 선물 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록의 ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
     </section>
 
     <div class="page-foot">
@@ -474,6 +483,7 @@ function renderPositions(d) {
 
   syncBitgetWs(lastMainPositions.map((p) => p.symbol).filter(Boolean));
   paintLivePositions();
+  renderBinance(d.binance);
 
   recentHistory = d.history || [];
   renderClosedTradesIfChanged();
@@ -675,6 +685,59 @@ function renderPosGroup(list) {
           ${kv("진입가", num(p.entry))}${kv("현재가", p.mark != null ? num(p.mark) : "—")}
           ${kv("청산가", p.liq ? num(p.liq) : "—")}${kv("증거금", p.margin != null ? money(p.margin) : "—")}
           ${kv("수량", p.size)}${kv("진입", p.opened ? shortTime(p.opened) : "—")}
+        </div></div>`).join("")
+    : `<div class="mp-empty">${emptyText}</div>`;
+}
+
+
+// 🟡 바이낸스 선물 계좌 (키가 없거나 오류면 이 칸에만 안내를 띄우고 비트겟 화면은 그대로 둔다)
+function renderBinance(b) {
+  const note = $("bn-note"), stats = $("bn-stats");
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  if (!b || b.configured === false) {
+    stats.hidden = true;
+    $("bn-pos-sum").innerHTML = "";
+    $("bn-positions").innerHTML = "";
+    $("bn-positions-m").innerHTML = "";
+    note.hidden = false;
+    note.textContent = "바이낸스 조회 전용 키를 Vercel 환경 변수(BINANCE_API_KEY · BINANCE_API_SECRET)에 넣으면 여기에 선물 계좌가 보여요.";
+    return;
+  }
+  if (b.error) {
+    stats.hidden = true;
+    $("bn-pos-sum").innerHTML = "";
+    $("bn-positions").innerHTML = "";
+    $("bn-positions-m").innerHTML = "";
+    note.hidden = false;
+    note.textContent = "바이낸스 계좌를 불러오지 못했어요: " + b.error;
+    return;
+  }
+  note.hidden = true;
+  stats.hidden = false;
+  const a = b.account || {};
+  const list = b.positions || [];
+  $("bn-equity").textContent = a.equity != null ? money(a.equity) : "—";
+  $("bn-available").textContent = a.available != null ? money(a.available) : "—";
+  $("bn-upnl").innerHTML = signed(a.unrealized_pnl);
+  $("bn-pos-sum").innerHTML = list.length ? `· ${list.length}개 · 미실현 ${signed(list.reduce((s, p) => s + (p.upnl || 0), 0))}` : "";
+  const emptyText = "지금은 바이낸스 선물 포지션이 없어요 (관망 중)";
+  $("bn-positions").innerHTML = list.length
+    ? `<thead><tr><th>종목</th><th>방향</th><th>레버리지</th><th>수량</th><th>진입가</th><th>현재가</th><th>청산가</th><th>증거금</th><th>손익</th><th>수익률</th></tr></thead><tbody>` +
+      list.map((p) => `<tr><td>${esc(p.symbol)}</td><td>${sideTag(p.side)}</td><td>${p.leverage}x ${mode(p.margin_mode)}</td>
+        <td>${p.size}</td><td>${num(p.entry)}</td><td>${p.mark != null ? num(p.mark) : "—"}</td><td>${p.liq ? num(p.liq) : "—"}</td><td>${p.margin != null ? money(p.margin) : "—"}</td>
+        <td>${p.upnl != null ? signed(p.upnl) : "—"}</td><td class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : "—"}</td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td class="mp-empty">${emptyText}</td></tr></tbody>`;
+  $("bn-positions-m").innerHTML = list.length
+    ? list.map((p) => `<div class="pcard">
+        <div class="pcard-head">
+          <div><b>${esc(p.symbol)}</b> ${sideTag(p.side)} <span class="muted">${p.leverage}x ${mode(p.margin_mode)}</span></div>
+          <div class="pcard-pnl">${p.upnl != null ? signed(p.upnl) : "—"}<span class="${p.roe_pct >= 0 ? "pos" : "neg"}">${p.roe_pct != null ? pct(p.roe_pct, 2) : ""}</span></div>
+        </div>
+        <div class="pcard-grid">
+          ${kv("진입가", num(p.entry))}${kv("현재가", p.mark != null ? num(p.mark) : "—")}
+          ${kv("청산가", p.liq ? num(p.liq) : "—")}${kv("증거금", p.margin != null ? money(p.margin) : "—")}
+          ${kv("수량", p.size)}
         </div></div>`).join("")
     : `<div class="mp-empty">${emptyText}</div>`;
 }

@@ -6,6 +6,8 @@
 //
 // 필요한 Secret (Cloudflare 대시보드 → Worker → Settings → Variables and Secrets):
 //   BITGET_API_KEY, BITGET_API_SECRET, BITGET_PASSPHRASE
+// 선택 Secret (있으면 바이낸스 USD-M 선물 계좌도 함께 보여준다, 조회 전용 키만):
+//   BINANCE_API_KEY, BINANCE_API_SECRET
 // 선택 변수:
 //   ALLOW_ORIGIN  (기본값 https://rudalstb.github.io)
 //
@@ -356,6 +358,68 @@ async function readCopy(env) {
   return out;
 }
 
+
+// ── 바이낸스 USD-M 선물 (조회 전용) ─────────────────────────────
+// 키가 없으면 { configured: false } 만 돌려주고, 오류가 나도 이 칸만 오류로 표시한다.
+// 비트겟 응답 형식(account/positions)은 건드리지 않고 binance 필드로 따로 붙인다.
+async function signHex(secret, message) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function binanceGet(env, path) {
+  const query = `recvWindow=10000&timestamp=${Date.now()}`;
+  const signature = await signHex(env.BINANCE_API_SECRET, query);
+  const res = await fetch(`https://fapi.binance.com${path}?${query}&signature=${signature}`, {
+    headers: { "X-MBX-APIKEY": env.BINANCE_API_KEY },
+  });
+  const text = await res.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch {}
+  if (!res.ok || body?.code) {
+    // 바이낸스 오류 코드/메시지만 담는다. 키·서명은 들어가지 않는다
+    const detail = body?.code ? `${body.code} ${body.msg || ""}` : text.replace(/\s+/g, " ").slice(0, 160);
+    throw new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
+  }
+  return body;
+}
+
+async function readBinance(env) {
+  if (!env.BINANCE_API_KEY || !env.BINANCE_API_SECRET) return { configured: false };
+  try {
+    const [acc, risks] = await Promise.all([
+      binanceGet(env, "/fapi/v2/account"),
+      binanceGet(env, "/fapi/v2/positionRisk"),
+    ]);
+    const positions = (Array.isArray(risks) ? risks : [])
+      .filter((p) => num(p.positionAmt))
+      .map((p) => {
+        const amt = num(p.positionAmt);
+        const entry = num(p.entryPrice), size = Math.abs(amt), lev = num(p.leverage);
+        const upnl = num(p.unRealizedProfit);
+        const margin = num(p.isolatedMargin) || (entry && size && lev ? (entry * size) / lev : null);
+        return {
+          symbol: p.symbol, side: amt < 0 ? "short" : "long", size, leverage: lev,
+          margin_mode: p.marginType === "isolated" ? "isolated" : "crossed",
+          entry, mark: num(p.markPrice), liq: liq(p.liquidationPrice),
+          margin, upnl, roe_pct: margin > 0 && upnl != null ? (upnl / margin) * 100 : null,
+        };
+      });
+    return {
+      configured: true,
+      account: {
+        equity: num(acc.totalMarginBalance) ?? sum(acc.totalWalletBalance, acc.totalUnrealizedProfit),
+        available: num(acc.availableBalance),
+        unrealized_pnl: num(acc.totalUnrealizedProfit),
+      },
+      positions,
+    };
+  } catch (e) {
+    return { configured: true, error: String(e.message || e).slice(0, 200) };
+  }
+}
+
 async function read(env) {
   let utaError = null;
   if (mode !== "classic") {
@@ -414,7 +478,7 @@ export default {
       // ?flows=all : 입금·출금 기록 상세 (운영자 확인용. 금액·코인·시각만 있고 주소·계정 정보는 없음)
       const sinceParam = 0;
       if (!cache.body || Date.now() - cache.at > CACHE_MS || cache.since !== sinceParam) {
-        const d = await read(env);
+        const [d, binance] = await Promise.all([read(env), readBinance(env)]);
         let copy = null;
         try {
           copy = await readCopy(env);
@@ -428,7 +492,7 @@ export default {
           if (copy.projects.length) d.account.equity = (d.account.equity || 0) + copy.equity;
           d.account.unrealized_pnl = (d.account.unrealized_pnl || 0) + (copy.unrealized_pnl || 0);
         }
-        cache = { at: Date.now(), since: sinceParam, body: JSON.stringify({ updated: Date.now(), mode, ...d, copy: copy && { ...copy, positions: undefined } }) };
+        cache = { at: Date.now(), since: sinceParam, body: JSON.stringify({ updated: Date.now(), mode, ...d, binance, copy: copy && { ...copy, positions: undefined } }) };
       }
       return new Response(cache.body, { headers: cors });
     } catch (e) {
