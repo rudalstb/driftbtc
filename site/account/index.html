@@ -33,6 +33,11 @@
   .account-quote-price { color: var(--accent); font-size: clamp(13px, 2.2vw, 21px); font-weight: 750; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .account-quote-change { min-height: 19px; margin-top: 3px; font-size: 12px; }
   .account-quote-status { margin-top: 2px; font-size: 10px; line-height: 1.3; }
+  /* 계정 통합: 비트겟+바이낸스 합산 카드 (기존 mp-stats 모양 재사용, 테두리만 강조) */
+  .combined-box { border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px 4px; margin-bottom: 12px; background: var(--bg); }
+  .combined-box .combined-head { font-weight: 700; margin-bottom: 8px; }
+  .combined-box .mp-stats { margin-bottom: 8px; }
+  .combined-box .split { margin-top: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
   @media (max-width: 720px) {
     .account-quotes { gap: 6px; }
     .account-quote { padding: 8px 6px; }
@@ -78,6 +83,15 @@
           <div class="account-quote-change" id="nas-current-change"></div>
           <div class="muted account-quote-status" id="nas-current-status">약 10~15분 지연</div>
         </div>
+      </div>
+      <div class="combined-box" id="combined" hidden>
+        <div class="combined-head">🧮 계정 통합 <span class="muted small">비트겟 + 바이낸스 선물</span></div>
+        <div class="mp-stats">
+          <div><div class="label">통합 총 자산</div><div class="strong" id="cb-equity">—</div><div class="muted split" id="cb-equity-split"></div></div>
+          <div><div class="label">통합 사용 가능</div><div class="strong" id="cb-available">—</div><div class="muted split" id="cb-available-split"></div></div>
+          <div><div class="label">통합 미실현 손익</div><div class="strong" id="cb-upnl">—</div><div class="muted split" id="cb-upnl-split"></div></div>
+        </div>
+        <p class="muted small" id="cb-note" hidden style="margin:0 0 8px"></p>
       </div>
       <div class="seed-box" id="mp-seed" hidden></div>
       <div class="mp-stats">
@@ -452,6 +466,39 @@ function paintLivePositions() {
   $("mp-available").textContent = a.available != null ? money(a.available) : "—";
   $("mp-upnl").innerHTML = signed(liveUpnl);
   renderPosGroup(liveList);
+  renderCombined(equity, a.available, liveUpnl);
+}
+
+// 🧮 계정 통합: 비트겟(실시간 보간값) + 바이낸스 선물 합산. 한쪽이 실패하면 있는 쪽만 합산하고 안내한다
+function renderCombined(bgEquity, bgAvailable, bgUpnl) {
+  const box = $("combined");
+  if (!box) return;
+  const b = lastPosData?.binance;
+  const bn = b && b.configured !== false && !b.error ? b.account || null : null;
+  const bg = bgEquity != null ? { equity: bgEquity, available: bgAvailable, upnl: bgUpnl } : null;
+  const bnOk = bn && bn.equity != null ? { equity: bn.equity, available: bn.available, upnl: bn.unrealized_pnl } : null;
+  if (!bg && !bnOk) { box.hidden = true; return; }
+  box.hidden = false;
+  const parts = [["비트겟", bg], ["바이낸스", bnOk]].filter(([, v]) => v);
+  const sum = (key) => parts.reduce((s, [, v]) => s + (v[key] || 0), 0);
+  const split = (key, fmt) => parts.map(([name, v]) => `${name} ${v[key] != null ? fmt(v[key]) : "—"}`).join(" · ");
+  const signedText = (v) => (v > 0 ? "+" : "") + money(v).replace("-", "−");
+  $("cb-equity").textContent = money(sum("equity"));
+  $("cb-equity-split").textContent = split("equity", money);
+  $("cb-available").textContent = money(sum("available"));
+  $("cb-available-split").textContent = split("available", money);
+  $("cb-upnl").innerHTML = signed(sum("upnl"));
+  $("cb-upnl-split").textContent = split("upnl", signedText);
+  const note = $("cb-note");
+  if (!bg || !bnOk) {
+    note.hidden = false;
+    note.textContent = !bnOk
+      ? "바이낸스 계좌를 불러오지 못해 비트겟만 합산했어요."
+      : "비트겟 계좌를 불러오지 못해 바이낸스만 합산했어요.";
+  } else {
+    note.hidden = true;
+    note.textContent = "";
+  }
 }
 
 // 청산 기록·월별·매매 해부는 기록이 바뀔 때만 다시 그려 5초 폴링 때마다 차트를 새로 만들지 않는다
