@@ -2,6 +2,7 @@
 //
 //   AD_MODE = "coupang" (기본) — [data-ad-slot] 자리마다 상품 사진(72×72)이 붙은 쿠팡 카드 1~3장 + 대가성 문구
 //   AD_MODE = "adfit"           — 2026-12-15까지 쓰던 카카오 애드핏 그대로 (아래 UNITS·fill·load·watch·report 코드)
+//   AD_MODE = "adsense"         — Google AdSense. 아래 ADSENSE_CLIENT·ADSENSE_SLOTS 를 채워야 동작하고, 비어 있으면 자리만 지운다(빈 칸을 남기지 않음)
 //
 // 카카오 애드핏 (AD_MODE = "adfit" 일 때)
 // 화면 너비를 보고 휴대폰용·PC용 중 '하나만' 불러온다. 둘 다 넣고 하나를 숨기면 보이지 않는 광고가 되어 정책 위반이 될 수 있다.
@@ -13,7 +14,10 @@
 (() => {
   if (location.hostname !== "btc.rudals.app") return; // 로컬·미리보기 주소에서는 광고를 부르지 않는다
   // 광고 방식 스위치. "adfit" 으로 바꾸면 애드핏 코드가 그대로 돌아간다
-  const AD_MODE = "coupang"; // "coupang" | "adfit"
+  const AD_MODE = "coupang"; // "coupang" | "adfit" | "adsense"
+  // AdSense 승인 뒤 발급받은 값으로 채운다. 비어 있는 동안에는 adsense 모드여도 아무것도 불러오지 않는다.
+  const ADSENSE_CLIENT = ""; // 예: "ca-pub-0000000000000000"
+  const ADSENSE_SLOTS = { "article-mid": "", "article-end": "", "app-bottom": "" }; // 자리별 광고 단위 ID
   const PC = window.matchMedia("(min-width: 760px)").matches;
   const UNITS = {
     "article-mid": PC ? ["DAN-QKnefxDZP2HIWVqN", 300, 250] : ["DAN-gnULSc4AfIkijj4B", 320, 100],
@@ -213,8 +217,48 @@
     slots.forEach(coupangFill);
   }
 
+  // ───────── Google AdSense (AD_MODE = "adsense") ─────────
+  function adsenseMount() {
+    const slots = [...document.querySelectorAll("[data-ad-slot]")];
+    if (!/^ca-pub-\d+$/.test(ADSENSE_CLIENT)) {
+      slots.forEach((el) => el.remove()); // ID 미설정: 빈 광고 칸을 남기지 않는다
+      return;
+    }
+    let used = false;
+    slots.forEach((el) => {
+      const slotId = ADSENSE_SLOTS[el.dataset.adSlot];
+      if (!slotId) return el.remove();
+      const box = document.createElement("div");
+      box.className = "adsense-slot";
+      box.setAttribute("aria-label", "광고");
+      const label = document.createElement("p");
+      label.className = "adsense-label";
+      label.textContent = "광고";
+      const ins = document.createElement("ins");
+      ins.className = "adsbygoogle";
+      ins.style.display = "block";
+      ins.setAttribute("data-ad-client", ADSENSE_CLIENT);
+      ins.setAttribute("data-ad-slot", slotId);
+      ins.setAttribute("data-ad-format", "auto");
+      ins.setAttribute("data-full-width-responsive", "true");
+      box.append(label, ins);
+      el.replaceWith(box);
+      used = true;
+      try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) {}
+    });
+    if (used && !document.querySelector('script[src*="adsbygoogle.js"]')) {
+      const s = document.createElement("script");
+      s.async = true;
+      s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + ADSENSE_CLIENT;
+      s.crossOrigin = "anonymous";
+      document.head.appendChild(s);
+    }
+  }
+
   if (AD_MODE === "coupang") {
     coupangMount();
+  } else if (AD_MODE === "adsense") {
+    adsenseMount();
   } else {
     document.querySelectorAll("[data-ad-slot]").forEach(fill);
     if (document.querySelector(".kakao_ad_area")) load();

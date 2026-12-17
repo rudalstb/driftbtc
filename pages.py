@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -15,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 SITE = ROOT / "site"
 BASE = "https://btc.rudals.app/"
-UPDATED = "2026년 11월 18일"
+UPDATED = "2026년 12월 17일"
 
 FOOT = """<footer>
   <a href="{p}index.html">BTC Agent 홈</a><a href="https://rudals.app/">다른 앱 둘러보기</a><a href="{p}about.html">소개</a><a href="{p}disclaimer.html">면책 조항</a><a href="{p}privacy.html">개인정보처리방침</a>
@@ -32,9 +33,9 @@ def has_ads(path: str) -> bool:
 # 페이지별로 <head> 에 더 넣을 것 (구조화 데이터 등)
 EXTRA_HEAD: dict[str, str] = {}
 
-UPDATED_ISO = "2026-11-18"
+UPDATED_ISO = "2026-12-17"
 # 따로 고친 페이지의 마지막 수정일 (UPDATED 를 올리면 모든 안내 페이지 날짜가 같이 바뀌므로)
-PAGE_UPDATED = {"privacy.html": ("2026년 12월 15일", "2026-12-15")}
+PAGE_UPDATED = {"privacy.html": ("2026년 12월 17일", "2026-12-17")}
 
 # 🔎 검색 등록 소유 확인 코드 (구글 서치 콘솔 · 네이버 서치어드바이저의 'HTML 태그' 방식에서 content="..." 안의 값만)
 # 넣고 python pages.py 를 실행하면 모든 글과 메인(index.html)에 들어간다
@@ -55,6 +56,9 @@ RELATED = {
     "liquidations": ["liquidation-price", "sudden-moves", "funding-rate"],
     "sudden-moves": ["liquidations", "forecast-range", "stop-loss"],
     "glossary": ["forecast-range", "leverage", "funding-rate"],
+    "fomc-cpi": ["volatile-hours", "sudden-moves", "forecast-range"],
+    "fear-greed": ["kimchi-premium", "forecast-range", "volatile-hours"],
+    "volatile-hours": ["sudden-moves", "fomc-cpi", "stop-loss"],
 }
 
 # 매주 숫자가 새로 들어가는 가이드 — '마지막 수정'·dateModified 를 다시 쓴 날로
@@ -110,6 +114,7 @@ def structured(path: str, title: str, desc: str, image: str | None) -> str:
         org = {"@type": "Organization", "name": "BTC Agent", "url": BASE, "logo": {"@type": "ImageObject", "url": BASE + "icons/icon-192.png"}}
         out.append({"@context": "https://schema.org", "@type": "Article", "headline": title[:110], "description": desc,
                     "datePublished": pub, "dateModified": mod, "inLanguage": "ko", "url": BASE + path,
+                    "isAccessibleForFree": True, "articleSection": SECTION[top][0],
                     "mainEntityOfPage": BASE + path, "image": image or BASE + "og.png", "author": org, "publisher": org})
     return "".join('\n  <script type="application/ld+json">' + json.dumps(o, ensure_ascii=False) + "</script>" for o in out)
 
@@ -126,10 +131,52 @@ def related(path: str, p: str) -> str:
             + f'</ul><p class="muted"><a href="{p}guide/">가이드 전체 보기</a> · <a href="{p}daily/">시장 일지</a></p></section>')
 
 
+
+def _is_article(path: str) -> bool:
+    return path.split("/")[0] in SECTION and not path.endswith("index.html")
+
+
+def _byline(path: str, p: str) -> str:
+    """글 머리 작성 주체·기준 표시. 자동 기록은 자동이라고 그대로 적는다(검수한 척하지 않음)."""
+    if path.startswith("guide/") and not path.endswith("index.html"):
+        who = "작성·검수: BTC Agent 운영자"
+    elif _is_article(path):
+        who = "자동 수집·계산한 기록이며, 원본 수치와 채점 결과는 사후에 고치지 않습니다"
+    else:
+        who = "BTC Agent 운영자 작성"
+    return (f'<div class="byline">{who} · <a href="{p}about.html">데이터 출처와 계산 방법</a>'
+            f' · <a href="{p}disclaimer.html">투자 권유가 아닙니다</a></div>')
+
+
+def _hero(path: str, title: str, image: str | None, p: str) -> str:
+    """공유 그림(guide/og·daily/og)을 본문에도 보여 준다. 공통 og.png 는 본문에 넣지 않는다."""
+    if not image or "/og/" not in image:
+        return ""
+    rel = p + image.removeprefix(BASE)
+    return (f'\n<figure class="hero"><img src="{rel}" alt="{escape(title)} 요약 그림" '
+            f'width="1200" height="630" loading="lazy" decoding="async">'
+            f'<figcaption>그림 속 숫자는 글을 만든 시점 기준 요약입니다. 최신 수치는 본문과 첫 화면에서 확인하세요.</figcaption></figure>')
+
+
+def _adsense_head() -> str:
+    """AdSense 심사·게재용 스크립트. 게시자 ID 를 환경 변수로 준 경우에만 넣는다(기본은 아무것도 넣지 않음).
+    재심사 신청 직전에 ADSENSE_PUB_ID=ca-pub-... 로 pages.py 를 다시 실행하면 글 페이지 <head> 에 들어간다.
+    메인(index.html)은 손으로 관리하는 파일이라 따로 같은 스크립트를 넣어야 한다."""
+    pub = os.environ.get("ADSENSE_PUB_ID", "").strip()
+    if not re.fullmatch(r"ca-pub-\d+", pub):
+        return ""
+    return (f'\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={pub}"'
+            f' crossorigin="anonymous"></script>')
+
 def wrap(path: str, title: str, desc: str, body: str, updated: str | None = None, image: str | None = None) -> str:
     depth = path.count("/")
     p = "../" * depth
-    ad_head = f'\n  <script src="{p}ads.js" defer></script>' if has_ads(path) else ""
+    ad_head = (f'\n  <script src="{p}ads.js" defer></script>' if has_ads(path) else "") + _adsense_head()
+    pub_iso, mod_iso = _dates(path)
+    article_meta = (f'\n  <meta name="author" content="BTC Agent 운영자">'
+                    f'\n  <meta property="article:published_time" content="{pub_iso}">'
+                    f'\n  <meta property="article:modified_time" content="{mod_iso}">'
+                    f'\n  <meta property="og:image:alt" content="{escape(title)} 요약 그림">') if _is_article(path) else ""
     ad_end = '\n<div class="ad-slot" data-ad-slot="article-end" aria-label="광고"></div>' if has_ads(path) else ""
     return f"""<!doctype html>
 <html lang="ko">
@@ -146,7 +193,7 @@ def wrap(path: str, title: str, desc: str, body: str, updated: str | None = None
   <meta property="og:url" content="{BASE}{path}">
   <meta property="og:image" content="{image or BASE + "og.png"}">
   <meta name="twitter:card" content="summary_large_image">
-  <meta property="og:locale" content="ko_KR">
+  <meta property="og:locale" content="ko_KR">{article_meta}
   <link rel="icon" href="{p}favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="{p}style.css">
   <link rel="stylesheet" href="{p}page.css">
@@ -154,7 +201,7 @@ def wrap(path: str, title: str, desc: str, body: str, updated: str | None = None
 </head>
 <body>
 <main class="page">
-  <header><a class="up" href="https://rudals.app/">다른 앱 둘러보기 ›</a><br><a class="home" href="{p}index.html">BTC Agent <span style="font-size:11px;background:var(--accent);color:#0d1117;border-radius:5px;padding:2px 5px;vertical-align:middle">AI</span></a><h1>{title}</h1><div class="updated">{_published_note(path)}{updated or "마지막 수정 " + UPDATED}</div></header>
+  <header><a class="up" href="https://rudals.app/">다른 앱 둘러보기 ›</a><br><a class="home" href="{p}index.html">BTC Agent <span style="font-size:11px;background:var(--accent);color:#0d1117;border-radius:5px;padding:2px 5px;vertical-align:middle">AI</span></a><h1>{title}</h1><div class="updated">{_published_note(path)}{updated or "마지막 수정 " + UPDATED}</div>{_byline(path, p)}</header>{_hero(path, title, image, p)}
 {body}{related(path, p)}{ad_end}
 {FOOT.format(p=p)}
 </main>
@@ -817,6 +864,91 @@ FAQ = [
 ]
 
 
+# ─── ✍️ 본문 보강 (2026-12-17): 짧은 가이드에 계산 예시·체크리스트, 소개·개인정보에 운영 원칙 추가 ───
+GUIDE_EXTRA = {
+    "guide/kimchi-premium.html": """
+<h2>김프가 벌어졌을 때 실제로 확인할 것</h2>
+<p>김프 +3%를 봤다고 바로 "과열이니 팔아야 한다"로 결론 내리면 안 됩니다. 먼저 원인이 국내 가격 상승인지, 환율 하락인지 나눠 보세요. 같은 업비트 가격이라도 환율이 20원 내리면 김프는 약 1.5%p 올라갑니다. 즉 김프 상승의 상당 부분은 코인이 아니라 환율이 만든 착시일 수 있습니다.</p>
+<ul>
+  <li><b>업비트 가격과 바이낸스 가격을 따로 본다</b> — 둘 다 올랐는데 김프만 커졌다면 국내 수요가 더 강한 것이고, 바이낸스는 그대로인데 김프만 커졌다면 환율·국내 수급 쪽을 의심합니다.</li>
+  <li><b>역프(마이너스)라고 무조건 바닥은 아니다</b> — 공포 국면에서 역프가 자주 보이지만, 하락이 이어지는 동안 역프가 몇 주씩 유지된 적도 있습니다. 방향 판단이 아니라 심리 온도계로만 쓰세요.</li>
+  <li><b>차익거래로 메우기 어렵다</b> — 해외 거래소로 원화를 직접 보낼 수 없어, 김프를 먹는 거래는 코인 전송 시간과 가격 변동 위험을 함께 집니다. 화면의 김프 숫자와 실제 손에 쥐는 차익은 다릅니다.</li>
+</ul>
+""",
+    "guide/funding-rate.html": """
+<h2>펀딩비를 내 포지션 비용으로 환산해 보기</h2>
+<p>펀딩비가 +0.03%로 표시되면 작아 보이지만, 8시간마다 세 번이면 하루 0.09%입니다. 명목 금액 10,000달러 롱이면 하루 9달러, 한 달이면 약 270달러가 가격 움직임과 별개로 빠져나갑니다. 진입 전에 "이 포지션을 며칠 들고 있을 것인가"를 정하고, 예상 보유 일수 × 하루 펀딩 비용을 손익분기 가격에 더해 두세요.</p>
+<ul>
+  <li><b>정산 시각 직전 진입은 피한다</b> — 정산 직전에 들어가면 보유 시간이 몇 분이어도 그 회차 펀딩비를 그대로 냅니다(또는 받습니다). 거래소마다 정산 시각이 다르니 주문창의 카운트다운을 확인하세요.</li>
+  <li><b>받는 쪽이라고 공짜가 아니다</b> — 음수 펀딩에서 롱이 받는 돈은 숏이 몰려 있다는 뜻이고, 그만큼 급락 시 연쇄 청산 위험도 함께 커져 있습니다.</li>
+  <li><b>펀딩비만으로 방향을 정하지 않는다</b> — 극단적인 펀딩비가 며칠씩 이어지면서 가격이 같은 방향으로 계속 간 사례도 많습니다. 과열 경고로만 쓰고, 손절 위치는 변동성으로 정하세요.</li>
+</ul>
+""",
+    "guide/liquidation-price.html": """
+<h2>주문 전에 청산가로 점검하는 순서</h2>
+<p>예를 들어 80,000달러에서 10배 격리 롱을 열면 청산가는 대략 72,400달러 안팎(유지증거금률 0.5% 가정)입니다. 손절을 76,000달러(5% 아래)에 둘 계획이라면 손절이 청산보다 먼저 오므로 순서가 맞습니다. 반대로 손절을 70,000달러에 두겠다고 하면, 손절에 닿기 전에 청산이 먼저 일어나 계획한 손실보다 크게 잃습니다.</p>
+<ol>
+  <li>진입가·손절가·청산가를 한 줄로 적어, 손절가가 청산가보다 진입가에 가까운지 확인합니다.</li>
+  <li>청산까지 거리가 오늘의 95% 예측 범위 안에 들어 있으면, 평범한 하루 움직임으로도 청산될 수 있다는 뜻입니다. 수량을 줄이거나 레버리지를 낮추세요.</li>
+  <li>증거금을 추가하면 청산가는 멀어지지만, 그만큼 잃을 수 있는 돈도 늘어납니다. "청산가를 미루는 것"과 "손실을 줄이는 것"은 다릅니다.</li>
+</ol>
+""",
+    "guide/win-rate-reward.html": """
+<h2>기록이 적을 때 승률을 믿으면 안 되는 이유</h2>
+<p>10번 매매해 6번 이겼다고 승률 60%라고 단정할 수 없습니다. 표본이 10개면 우연만으로 승률이 ±15%p 정도 흔들립니다. 그래서 BTC Agent 매매 진단은 최소 30번 이상의 기록을 권하고, 그보다 적으면 승률·손익비를 참고값으로만 봐야 합니다.</p>
+<ul>
+  <li><b>수수료를 뺀 뒤의 기대값으로 판단한다</b> — 기대값이 +2.5달러여도 왕복 수수료와 펀딩비가 3달러면 실제로는 마이너스 전략입니다.</li>
+  <li><b>한 번의 큰 이익이 평균을 왜곡한다</b> — 평균 이익이 한 번의 대박에서 왔다면 R은 부풀려져 있습니다. 중앙값(이익 거래의 가운데 값)도 함께 보세요.</li>
+  <li><b>켈리 비중은 상한이지 목표가 아니다</b> — 승률 추정이 조금만 틀려도 켈리 비중은 과해집니다. 실전에서는 계산값의 1/4 이하로 시작하는 편이 안전합니다.</li>
+</ul>
+""",
+    "guide/upbit-profit.html": """
+<h2>숫자가 안 맞을 때 대조하는 순서</h2>
+<p>계산한 수익이 업비트 앱 표시와 다르면, 대개 원가 기록이 빠진 경우입니다. 예를 들어 다른 거래소에서 옮겨 온 코인을 팔면 매수 기록이 없어 판 금액 전체가 이익처럼 계산됩니다. 이럴 때는 옮겨 올 당시의 평균 매수가를 직접 넣어야 실현 손익이 바로잡힙니다.</p>
+<ol>
+  <li>코인별로 "산 수량 합계 − 판 수량 합계"가 현재 보유 수량과 같은지 먼저 맞춥니다. 다르면 입금·출금 기록이 빠진 것입니다.</li>
+  <li>실현 손익은 판 거래만, 평가 손익은 남은 수량만으로 따로 계산합니다. 둘을 섞으면 수익률이 부풀려집니다.</li>
+  <li>수수료는 매수와 매도 양쪽에서 빠졌는지 확인합니다. 자주 사고팔았다면 왕복 0.1%씩 쌓여 체감 수익과 차이가 납니다.</li>
+</ol>
+<p>거래내역 파일은 브라우저 안에서만 계산되며 서버로 전송되지 않습니다. 원본 파일은 본인이 보관하고, 계산 결과만 캡처해 공유하는 편이 안전합니다.</p>
+""",
+    "guide/trading-fees.html": """
+<h2>매매 횟수가 수수료를 어떻게 키우나</h2>
+<p>왕복 수수료가 0.12%라면, 하루에 다섯 번 진입·청산을 반복하는 것만으로 명목 금액의 0.6%가 매일 비용으로 나갑니다. 목표 수익이 한 번에 0.2%인 단타라면, 다섯 번 모두 방향을 맞혀도 수수료가 이익의 절반 이상을 가져갑니다. 그래서 단타일수록 "한 번에 노리는 움직임이 왕복 수수료의 최소 세 배는 되는가"를 먼저 따져야 합니다.</p>
+<ul>
+  <li><b>지정가 체결이 안 되는 것도 비용이다</b> — 메이커 수수료가 싸도 체결되지 않으면 기회를 놓칩니다. 급한 진입은 테이커, 익절은 지정가처럼 나눠 쓰는 방법이 현실적입니다.</li>
+  <li><b>펀딩비는 보유 비용으로 따로 센다</b> — 수수료는 진입·청산 때만 나가지만 펀딩비는 들고 있는 동안 8시간마다 나갑니다. 오래 들고 갈수록 펀딩비가 수수료를 앞지릅니다.</li>
+  <li><b>기록으로 확인한다</b> — 한 달 수수료 합계가 번 돈의 30%를 넘으면, 전략보다 매매 횟수부터 줄이는 것이 순서입니다.</li>
+</ul>
+""",
+}
+for _path, _extra in GUIDE_EXTRA.items():
+    if _path in PAGES:
+        _t, _d, _b = PAGES[_path]
+        PAGES[_path] = (_t, _d, _b + _extra)
+
+PAGE_EXTRA = {
+    "about.html": """
+<h2>운영·편집 원칙</h2>
+<p>BTC Agent 는 개인 개발자 1인이 운영하는 사이트입니다. 가이드 글은 운영자가 직접 쓰고, 시장 일지·주간 일지·월간 성적표는 공개 시장 데이터를 자동으로 수집·계산해 만듭니다. 자동 기록은 쓴 뒤에 고치지 않으며, 예측이 빗나간 기록도 그대로 남깁니다. 계산 방법이나 데이터 출처가 바뀌면 이 페이지와 각 글의 수정일을 함께 갱신합니다.</p>
+<ul>
+  <li><b>오류 제보</b> — 숫자가 이상해 보이면 페이지 아래 문의하기 이메일로 알려 주세요. 확인된 오류는 고치고, 자동 기록의 원본 수치는 사후에 바꾸지 않는 대신 정정 내용을 글에 덧붙입니다.</li>
+  <li><b>광고 원칙</b> — 광고와 상품 추천은 본문과 구분해 표시하고, 예측·채점 결과에는 영향을 주지 않습니다. 대가성 추천에는 그 사실을 카드마다 적습니다.</li>
+  <li><b>자격 고지</b> — 운영자는 금융 관련 자격을 보유하고 있지 않으며, 이 사이트의 내용은 투자 자문이나 권유가 아닙니다.</li>
+</ul>
+""",
+    "privacy.html": """
+<h2>광고 쿠키와 맞춤 광고 끄기</h2>
+<p>Google AdSense 같은 제3자 광고가 게재되는 경우, Google 을 비롯한 광고 제공자는 쿠키를 사용해 이용자의 이전 방문 기록을 바탕으로 광고를 게재할 수 있습니다. 맞춤 광고를 원하지 않으면 <a href="https://adssettings.google.com" target="_blank" rel="noopener">Google 광고 설정</a>에서 맞춤 광고를 끌 수 있고, 브라우저 설정에서 제3자 쿠키 자체를 차단할 수도 있습니다. 쿠키를 차단해도 사이트의 예측·계산기 기능은 그대로 쓸 수 있습니다.</p>
+<p>광고 게재 여부와 관계없이, 계산기에 입력한 잔고·수량과 거래내역 파일 내용은 광고 제공자에게 전달되지 않습니다.</p>
+""",
+}
+for _path, _extra in PAGE_EXTRA.items():
+    if _path in PAGES:
+        _t, _d, _b = PAGES[_path]
+        PAGES[_path] = (_t, _d, _b + _extra)
+
+
 def faq_page() -> str:
     import json
     import re
@@ -835,10 +967,30 @@ PAGES["faq.html"] = ("자주 묻는 질문", "BTC Agent 예측이 얼마나 자�
 
 # 📚 가이드 모음: 위에 있는 guide/ 페이지를 자동으로 모아 목록을 만든다
 def guide_index() -> str:
+    entries = {path: (title, desc) for path, (title, desc, _) in PAGES.items()
+               if path.startswith("guide/") and path != "guide/index.html"}
+    # 데이터 파일이 없어 이번 실행에서 다시 만들지 못한 가이드도 목록에서 빠지지 않게 기존 html 에서 제목·설명을 읽는다
+    guide_dir = SITE / "guide"
+    if guide_dir.exists():
+        for f in sorted(guide_dir.glob("*.html")):
+            rel = f"guide/{f.name}"
+            if rel not in entries and f.name != "index.html":
+                t = f.read_text(encoding="utf-8")
+                title = re.search(r"<title>(.*?) · BTC Agent</title>", t)
+                desc = re.search(r'<meta name="description" content="(.*?)"', t)
+                entries[rel] = (unescape(title.group(1)) if title else f.stem,
+                                unescape(desc.group(1)) if desc else "")
+    order = {p: i for i, p in enumerate(PAGES)}
     items = "".join(f'<li><a href="{path.split("/", 1)[1]}"><b>{title}</b></a><br><span class="muted">{desc}</span></li>\n'
-                    for path, (title, desc, _) in PAGES.items() if path.startswith("guide/") and path != "guide/index.html")
+                    for path, (title, desc) in sorted(entries.items(), key=lambda kv: order.get(kv[0], 999)))
     return f"""
 <p>비트코인 선물·현물 매매에서 자주 묻는 것들을 계산 공식과 예시로 정리했습니다. 글마다 바로 써 볼 수 있는 BTC Agent 계산기로 이어집니다.</p>
+<h2>어디부터 읽으면 좋을까</h2>
+<ul>
+  <li><b>처음이라면</b> — 예측 범위 읽는 법으로 68%·95% 구간의 뜻부터 잡고, 손절 거리와 청산가 계산법을 이어서 읽으세요.</li>
+  <li><b>선물을 한다면</b> — 레버리지, 펀딩비, 수수료, 강제 청산 글을 순서대로 보면 비용과 위험이 한 그림으로 이어집니다.</li>
+  <li><b>통계가 궁금하다면</b> — 급변 뒤 움직임, FOMC·CPI 발표일, 공포탐욕지수, 시간대별 변동성 글은 실제 데이터로 센 결과입니다.</li>
+</ul>
 <ul class="guide-list">
 {items}</ul>
 <a class="cta" href="../index.html">BTC Agent 홈으로 →</a>
@@ -887,7 +1039,8 @@ def guide_image(path: str, title: str) -> str | None:
         return f"{BASE}guide/og/{name}.png"
     except Exception as e:
         print(f"가이드 공유 그림 실패 {path}: {e}")
-        return None
+        existing = SITE / "guide" / "og" / f"{name}.png"
+        return f"{BASE}guide/og/{name}.png" if existing.exists() else None
 
 
 def main() -> None:
@@ -915,7 +1068,13 @@ def write_sitemap() -> None:
     lastmod 는 실제로 바뀐 날만 적는다 (바뀌지 않은 글까지 매일 오늘 날짜면 검색엔진이 lastmod 를 믿지 않는다).
     메인만 오늘 날짜(예측이 매시간 바뀜), 목록은 가장 새 글의 날짜."""
     today = date.today().isoformat()
-    items = [(BASE, today)] + [(BASE + p, _lastmod(p)) for p in {**PAGES, "guide/index.html": None}]
+    static_paths = {**PAGES, "guide/index.html": None}
+    # 데이터 파일이 없어 PAGES 에서 빠진 가이드가 있어도 사이트맵에서 사라지지 않게 기존 파일을 함께 넣는다
+    guide_dir = SITE / "guide"
+    if guide_dir.exists():
+        for f in guide_dir.glob("*.html"):
+            static_paths.setdefault(f"guide/{f.name}", None)
+    items = [(BASE, today)] + [(BASE + p, _lastmod(p)) for p in static_paths]
     daily = sorted((SITE / "daily").glob("20*.html"), reverse=True) if (SITE / "daily").exists() else []
     if daily:
         items.append((BASE + "daily/index.html", daily[0].stem))
@@ -934,9 +1093,19 @@ def write_sitemap() -> None:
     sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(
         f"  <url><loc>{u}</loc><lastmod>{m}</lastmod></url>\n" for u, m in items) + "</urlset>\n"
     (SITE / "sitemap.xml").write_text(sitemap, encoding="utf-8", newline="\n")
-    (SITE / "robots.txt").write_text(f"User-agent: *\nAllow: /\nDisallow: /account/\nSitemap: {BASE}sitemap.xml\n", encoding="utf-8", newline="\n")
+    (SITE / "robots.txt").write_text(f"User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /account/\nSitemap: {BASE}sitemap.xml\n", encoding="utf-8", newline="\n")
+    write_ads_txt()
     write_rss()
     sync_index_verify()
+
+
+
+def write_ads_txt() -> None:
+    """ads.txt 는 게시자 ID 를 환경 변수로 준 경우에만 만든다. ID 없이 가짜 ads.txt 를 만들면
+    광고가 오히려 막힐 수 있어, 기본값에서는 기존 파일을 건드리지 않는다."""
+    pub = os.environ.get("ADSENSE_PUB_ID", "").strip()
+    if re.fullmatch(r"ca-pub-\d+", pub):
+        (SITE / "ads.txt").write_text(f"google.com, {pub}, DIRECT, f08c47fec0942fa0\n", encoding="utf-8", newline="\n")
 
 
 def write_rss() -> None:

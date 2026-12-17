@@ -236,6 +236,10 @@ def write_index() -> None:
         rows.append({"ym": f.stem, "file": f"monthly/{f.name}", "title": t, "desc": d})
     (SITE / "data" / "monthly_list.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     body = ("<p>BTC Agent 가 매달 1일에 지난달 예측·관점·운영자 실전 매매를 채점해 남기는 성적표예요. 잘 맞은 달도, 빗나간 달도 그대로 남겨요.</p>"
+            "<h2>성적표 읽는 법</h2>"
+            "<p>예측 범위 표에서는 68% 범위 안에 든 비율이 목표 68%에, 95% 범위 안이 목표 95%에 가까운지 봅니다. "
+            "목표보다 훨씬 높으면 범위가 필요 이상으로 넓은 것이고, 낮으면 급변동을 놓친 것입니다. 방향 관점 표는 수수료를 빼지 않은 단순 합산이라 실제 손익과 다릅니다. "
+            "한 달은 표본이 짧아 몇 %p 오르내리는 것이 자연스러우니, 여러 달을 이어서 보는 편이 정확합니다.</p>"
             f'<ul class="guide-list">{"".join(items)}</ul><a class="cta" href="../index.html">BTC Agent 홈으로 →</a>')
     (OUT / "index.html").write_text(pages.wrap("monthly/index.html", "BTC Agent 월간 성적표", "매달 자동으로 채점해 공개하는 BTC Agent 예측·관점·실전 매매 성적표.", body, f"성적표 {len(files)}편"), encoding="utf-8", newline="\n")
 

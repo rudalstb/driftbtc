@@ -21,6 +21,12 @@
 .page table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .page th, .page td { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; white-space: normal; }
 .page .updated { color: var(--muted); font-size: 13px; }
+.page .byline { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.page .hero { margin: 16px 0 4px; }
+.page .hero img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; display: block; }
+.page .hero figcaption { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+.page .adsense-slot { margin: 24px 0; text-align: center; }
+.page .adsense-label { color: var(--muted); font-size: 11px; letter-spacing: 1px; margin: 0 0 4px; }
 .page .guide-list { list-style: none; padding-left: 0; }
 .page .guide-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .page .guide-list a { color: var(--text); text-decoration: none; }

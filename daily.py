@@ -226,6 +226,10 @@ def write_index() -> None:
     (SITE / "data" / "daily_list.json").write_text(json.dumps(rows[:60], ensure_ascii=False), encoding="utf-8")
     body = ("<p>BTC Agent 가 매일 아침 9시(한국 시간) 일봉 마감 뒤 자동으로 쓰는 비트코인 시장 기록이에요. "
             "어제 예측이 맞았는지, 오늘 범위와 지금 상황을 과거와 비교한 내용을 날마다 남겨요.</p>"
+            "<h2>일지 읽는 법</h2>"
+            "<p>각 일지는 어제 하루의 움직임, 어제 낸 예측의 채점, 오늘의 예측 범위, 과거와 비교한 현재 위치 순서로 읽으면 됩니다. "
+            "채점에서는 68% 범위 안에 든 비율이 장기적으로 약 68%, 95% 범위 안이 약 95%에 가까워야 범위가 잘 맞춰진 것입니다. "
+            "하루하루의 적중 여부보다, 빗나간 날을 포함해 기록이 쌓이는지 보는 것이 이 일지의 목적입니다. 지난 일지는 고치지 않고 그대로 둡니다.</p>"
             f'<ul class="guide-list">{"".join(items)}</ul><a class="cta" href="../index.html">BTC Agent 홈으로 →</a>')
     (OUT / "index.html").write_text(pages.wrap("daily/index.html", "비트코인 시장 일지", "매일 아침 자동으로 쓰는 비트코인 시장 기록 — 어제 예측 채점, 오늘 예측 범위, 과거 비교.", body, f"일지 {len(files)}편"), encoding="utf-8", newline="\n")
 

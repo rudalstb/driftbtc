@@ -14,17 +14,22 @@
   <meta property="og:image" content="https://btc.rudals.app/guide/og/liquidation-price.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta property="og:locale" content="ko_KR">
+  <meta name="author" content="BTC Agent 운영자">
+  <meta property="article:published_time" content="2026-10-19">
+  <meta property="article:modified_time" content="2026-12-17">
+  <meta property="og:image:alt" content="청산가 계산법: 레버리지별 청산 거리와 피하는 법 요약 그림">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="../page.css">
   <link rel="alternate" type="application/rss+xml" title="BTC Agent 새 글" href="../rss.xml">
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "BTC Agent", "item": "https://btc.rudals.app/"}, {"@type": "ListItem", "position": 2, "name": "매매 가이드", "item": "https://btc.rudals.app/guide/"}, {"@type": "ListItem", "position": 3, "name": "청산가 계산법: 레버리지별 청산 거리와 피하는 법", "item": "https://btc.rudals.app/guide/liquidation-price.html"}]}</script>
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "청산가 계산법: 레버리지별 청산 거리와 피하는 법", "description": "선물 청산가가 어떻게 정해지는지, 레버리지별 청산까지 거리, 격리·교차 차이, 청산을 피하는 포지션 크기 정하는 법을 설명합니다.", "datePublished": "2026-10-19", "dateModified": "2026-11-18", "inLanguage": "ko", "url": "https://btc.rudals.app/guide/liquidation-price.html", "mainEntityOfPage": "https://btc.rudals.app/guide/liquidation-price.html", "image": "https://btc.rudals.app/guide/og/liquidation-price.png", "author": {"@type": "Organization", "name": "BTC Agent", "url": "https://btc.rudals.app/", "logo": {"@type": "ImageObject", "url": "https://btc.rudals.app/icons/icon-192.png"}}, "publisher": {"@type": "Organization", "name": "BTC Agent", "url": "https://btc.rudals.app/", "logo": {"@type": "ImageObject", "url": "https://btc.rudals.app/icons/icon-192.png"}}}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "청산가 계산법: 레버리지별 청산 거리와 피하는 법", "description": "선물 청산가가 어떻게 정해지는지, 레버리지별 청산까지 거리, 격리·교차 차이, 청산을 피하는 포지션 크기 정하는 법을 설명합니다.", "datePublished": "2026-10-19", "dateModified": "2026-12-17", "inLanguage": "ko", "url": "https://btc.rudals.app/guide/liquidation-price.html", "isAccessibleForFree": true, "articleSection": "매매 가이드", "mainEntityOfPage": "https://btc.rudals.app/guide/liquidation-price.html", "image": "https://btc.rudals.app/guide/og/liquidation-price.png", "author": {"@type": "Organization", "name": "BTC Agent", "url": "https://btc.rudals.app/", "logo": {"@type": "ImageObject", "url": "https://btc.rudals.app/icons/icon-192.png"}}, "publisher": {"@type": "Organization", "name": "BTC Agent", "url": "https://btc.rudals.app/", "logo": {"@type": "ImageObject", "url": "https://btc.rudals.app/icons/icon-192.png"}}}</script>
   <script src="../ads.js" defer></script>
 </head>
 <body>
 <main class="page">
-  <header><a class="up" href="https://rudals.app/">다른 앱 둘러보기 ›</a><br><a class="home" href="../index.html">BTC Agent <span style="font-size:11px;background:var(--accent);color:#0d1117;border-radius:5px;padding:2px 5px;vertical-align:middle">AI</span></a><h1>청산가 계산법: 레버리지별 청산 거리와 피하는 법</h1><div class="updated">처음 올림 2026년 10월 19일 · 마지막 수정 2026년 11월 18일</div></header>
+  <header><a class="up" href="https://rudals.app/">다른 앱 둘러보기 ›</a><br><a class="home" href="../index.html">BTC Agent <span style="font-size:11px;background:var(--accent);color:#0d1117;border-radius:5px;padding:2px 5px;vertical-align:middle">AI</span></a><h1>청산가 계산법: 레버리지별 청산 거리와 피하는 법</h1><div class="updated">처음 올림 2026년 10월 19일 · 마지막 수정 2026년 12월 17일</div><div class="byline">작성·검수: BTC Agent 운영자 · <a href="../about.html">데이터 출처와 계산 방법</a> · <a href="../disclaimer.html">투자 권유가 아닙니다</a></div></header>
+<figure class="hero"><img src="../guide/og/liquidation-price.png" alt="청산가 계산법: 레버리지별 청산 거리와 피하는 법 요약 그림" width="1200" height="630" loading="lazy" decoding="async"><figcaption>그림 속 숫자는 글을 만든 시점 기준 요약입니다. 최신 수치는 본문과 첫 화면에서 확인하세요.</figcaption></figure>
 
 <p><b>청산가</b>는 손실이 증거금을 거의 다 잠식해서 거래소가 강제로 포지션을 닫는 가격입니다. 손절 주문과 달리 내가 고르는 값이 아니라 레버리지와 증거금으로 자동 결정됩니다.</p>
 <h2>간단 공식 (격리 마진)</h2>
@@ -52,6 +57,14 @@
 </ol>
 <p>BTC Agent 의 "얼마나 들어갈까?" 계산기는 이 순서대로 수량·증거금·청산가와 하루 안에 청산될 확률을 계산해 줍니다.</p>
 <a class="cta" href="../index.html#tools">리스크 계산기 열기 →</a>
+
+<h2>주문 전에 청산가로 점검하는 순서</h2>
+<p>예를 들어 80,000달러에서 10배 격리 롱을 열면 청산가는 대략 72,400달러 안팎(유지증거금률 0.5% 가정)입니다. 손절을 76,000달러(5% 아래)에 둘 계획이라면 손절이 청산보다 먼저 오므로 순서가 맞습니다. 반대로 손절을 70,000달러에 두겠다고 하면, 손절에 닿기 전에 청산이 먼저 일어나 계획한 손실보다 크게 잃습니다.</p>
+<ol>
+  <li>진입가·손절가·청산가를 한 줄로 적어, 손절가가 청산가보다 진입가에 가까운지 확인합니다.</li>
+  <li>청산까지 거리가 오늘의 95% 예측 범위 안에 들어 있으면, 평범한 하루 움직임으로도 청산될 수 있다는 뜻입니다. 수량을 줄이거나 레버리지를 낮추세요.</li>
+  <li>증거금을 추가하면 청산가는 멀어지지만, 그만큼 잃을 수 있는 돈도 늘어납니다. "청산가를 미루는 것"과 "손실을 줄이는 것"은 다릅니다.</li>
+</ol>
 
 <section class="read-next"><h2>📚 다음에 읽을 글</h2><ul><li><a href="../guide/leverage.html">선물 레버리지 몇 배가 적당할까? 변동성으로 정하는 법</a></li><li><a href="../guide/stop-loss.html">손절 거리 정하는 법: 털리지 않는 손절가 위치</a></li><li><a href="../guide/liquidations.html">강제 청산 데이터 보는 법: 롱 청산·숏 청산과 연쇄 청산</a></li></ul><p class="muted"><a href="../guide/">가이드 전체 보기</a> · <a href="../daily/">시장 일지</a></p></section>
 <div class="ad-slot" data-ad-slot="article-end" aria-label="광고"></div>

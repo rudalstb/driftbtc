@@ -75,3 +75,37 @@
   const anchor = document.querySelector('.ad-slot[data-ad-slot="article-end"]') || document.querySelector("main footer");
   anchor ? anchor.before(box) : document.querySelector("main")?.append(box);
 })();
+
+// ✍️ 기존 글 보완 표시: 재생성하지 않는 지난 일지·성적표에도 작성 주체와 대표 그림을 보여 준다.
+// (새 글은 pages.py wrap() 이 같은 내용을 정적 HTML 로 넣으므로, 이미 있으면 건드리지 않는다)
+(function () {
+  const m = location.pathname.match(/\/(daily|weekly|monthly|guide)\/([^/]+)\.html$/);
+  const main = document.querySelector("main.page");
+  if (!m || !main || m[2] === "index") return;
+  const header = main.querySelector("header");
+  if (header && !main.querySelector(".byline")) {
+    const who = m[1] === "guide"
+      ? "작성·검수: BTC Agent 운영자"
+      : "자동 수집·계산한 기록이며, 원본 수치와 채점 결과는 사후에 고치지 않습니다";
+    const div = document.createElement("div");
+    div.className = "byline";
+    div.innerHTML = who + ' · <a href="../about.html">데이터 출처와 계산 방법</a> · <a href="../disclaimer.html">투자 권유가 아닙니다</a>';
+    header.appendChild(div);
+  }
+  // 일지·가이드는 글별 공유 그림이 이미 있어 본문 대표 그림으로 재사용한다
+  if ((m[1] === "daily" || m[1] === "guide") && header && !main.querySelector("figure.hero")) {
+    const title = (document.querySelector("h1")?.textContent || "").trim();
+    const fig = document.createElement("figure");
+    fig.className = "hero";
+    const img = document.createElement("img");
+    img.src = "og/" + m[2] + ".png";
+    img.alt = title + " 요약 그림";
+    img.width = 1200; img.height = 630;
+    img.loading = "lazy"; img.decoding = "async";
+    img.onerror = () => fig.remove(); // 그림이 없으면 빈 자리도 남기지 않는다
+    const cap = document.createElement("figcaption");
+    cap.textContent = "그림 속 숫자는 글을 만든 시점 기준 요약입니다. 최신 수치는 본문과 첫 화면에서 확인하세요.";
+    fig.append(img, cap);
+    header.after(fig);
+  }
+})();
