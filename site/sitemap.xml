@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://btc.rudals.app/</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/about.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://btc.rudals.app/about.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/disclaimer.html</loc><lastmod>2026-12-17</lastmod></url>
-  <url><loc>https://btc.rudals.app/privacy.html</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/guide/forecast-range.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/privacy.html</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://btc.rudals.app/guide/forecast-range.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/kimchi-premium.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/funding-rate.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/liquidation-price.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/leverage.html</loc><lastmod>2026-12-17</lastmod></url>
-  <url><loc>https://btc.rudals.app/guide/stop-loss.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/guide/stop-loss.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/win-rate-reward.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/averaging-down.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/trading-fees.html</loc><lastmod>2026-12-17</lastmod></url>
@@ -22,6 +22,11 @@
   <url><loc>https://btc.rudals.app/guide/glossary.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/faq.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/guide/index.html</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://btc.rudals.app/lab/close-vs-path.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/lab/interval-score.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/lab/largest-miss.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/lab/midpoint.html</loc><lastmod>2026-12-18</lastmod></url>
+  <url><loc>https://btc.rudals.app/lab/width-shift.html</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://btc.rudals.app/daily/index.html</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://btc.rudals.app/daily/2026-12-17.html</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://btc.rudals.app/daily/2026-12-16.html</loc><lastmod>2026-12-18</lastmod></url>
@@ -69,9 +74,4 @@
   <url><loc>https://btc.rudals.app/monthly/index.html</loc><lastmod>2026-12-01</lastmod></url>
   <url><loc>https://btc.rudals.app/monthly/2026-11.html</loc><lastmod>2026-12-01</lastmod></url>
   <url><loc>https://btc.rudals.app/monthly/2026-10.html</loc><lastmod>2026-11-01</lastmod></url>
-  <url><loc>https://btc.rudals.app/lab/interval-score.html</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/lab/close-vs-path.html</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/lab/largest-miss.html</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/lab/midpoint.html</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://btc.rudals.app/lab/width-shift.html</loc><lastmod>2026-12-18</lastmod></url>
 </urlset>
