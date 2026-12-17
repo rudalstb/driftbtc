@@ -1051,6 +1051,28 @@ def _lastmod(path: str) -> str:
     return m.group(1) if m else UPDATED_ISO
 
 
+def write_intervals(daily):
+    """Build a compact interval series from published, completed daily reports."""
+    rows = []
+    for report in daily:
+        if report.stem < "2026-11-16" or not re.fullmatch(r"20\d\d-\d\d-\d\d", report.stem):
+            continue
+        text = report.read_text(encoding="utf8").replace(",", "")
+        _, marker, prediction = text.partition("어제 아침 BTC Agent")
+        prices = re.findall(r"<td>\$(\d+)</td>", text)[:4]
+        bounds = re.findall(r"\$(\d+)", prediction)[:4]
+        if not marker or len(prices) != 4 or len(bounds) != 4:
+            continue
+        opening, high, low, close = map(int, prices)
+        a, b, d, e = map(int, bounds)
+        if 0 < d <= a < b <= e and 0 < low <= min(opening, close) <= max(opening, close) <= high:
+            rows.append([report.stem, opening, high, low, close, a, b, d, e])
+        if len(rows) == 90:
+            break
+    if rows:
+        (SITE / "intervals.json").write_text(json.dumps(rows), encoding="utf8")
+
+
 def write_sitemap() -> None:
     """고정 페이지 + 일지·성적표. daily.py · weekly.py · monthly.py 도 부른다.
     lastmod 는 실제로 바뀐 날만 적는다 (바뀌지 않은 글까지 매일 오늘 날짜면 검색엔진이 lastmod 를 믿지 않는다).
@@ -1066,6 +1088,7 @@ def write_sitemap() -> None:
     items.extend((BASE + "lab/" + p.name, _lastmod("lab/" + p.name)) for p in sorted((SITE / "lab").glob("*.html")))
     daily = sorted((SITE / "daily").glob("20*.html"), reverse=True) if (SITE / "daily").exists() else []
     if daily:
+        write_intervals(daily)
         items.append((BASE + "daily/index.html", daily[0].stem))
         items += [(f"{BASE}daily/{f.name}", "2026-12-18" if "2026-11-16" <= f.stem <= "2026-12-17" else f.stem) for f in daily]
     weekly = sorted((SITE / "weekly").glob("20*.html"), reverse=True) if (SITE / "weekly").exists() else []

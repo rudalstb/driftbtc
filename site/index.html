@@ -591,6 +591,20 @@
       </details>
     </section>
 
+    <section id="intervalLab" hidden>
+      <h2>일별 예측 범위 성적표</h2>
+      <p class="muted small">공개 일지의 달러 반올림 값으로 다시 계산해요. 2026년 11월 16일 이후 범위를 확인할 수 있는 최신 일지부터 집계합니다. 빠진 날짜는 제외해요.</p>
+      <label>최근 일지 <select id="windowSize"><option value="7">7개</option><option value="30" selected>30개</option><option value="90">90개</option></select></label>
+      <label>예측 범위 <select id="confidence"><option value="5">68%</option><option value="7">95%</option></select></label>
+      <p id="spanDates" aria-live="polite"></p>
+      <div id="barsDaily"></div>
+      <p class="muted small">막대는 종가, 세로 선은 저가~고가, 음영은 예측 범위입니다. 왼쪽부터 오래된 순서예요.</p>
+      <svg id="intervalPlot" viewBox="0 0 600 210" role="img" aria-label="날짜별 예측 범위와 종가 비교" style="width:100%;display:block"></svg>
+      <p id="baseline" class="small"></p>
+      <details><summary>날짜별 수치와 원본 일지</summary><div id="intervalRows" style="max-height:300px;overflow:auto"></div></details>
+      <p><a id="csvDaily" download="btc-intervals.csv">선택 기간 CSV 저장</a></p>
+    </section>
+    <script defer src="/intervals.js"></script>
     <section><h2>BTC 실험 노트</h2><div class="foot-links"><a href="/lab/interval-score.html">68% 예측 구간을 32일 동안 채점해 보니</a><a href="/lab/close-vs-path.html">종가는 맞았지만 장중에 범위를 벗어난 15일</a><a href="/lab/largest-miss.html">가장 크게 빗나간 날, 경계에서 얼마나 멀었나</a><a href="/lab/midpoint.html">예측 구간의 가운데 값은 시가보다 종가에 가까웠을까?</a><a href="/lab/width-shift.html">구간 폭이 더 넓어진 후반 16일에 적중은 오히려 줄었다</a></div></section>
     <!-- 광고: 메인 화면 맨 아래 한 칸 (site/ads.js — 기본은 쿠팡 파트너스 상품 카드). 차트·예측·신호등 사이에는 넣지 않는다 -->
     <div class="ad-slot" data-ad-slot="app-bottom" aria-label="광고"></div>
