@@ -1,13 +1,13 @@
 // 광고 자리: 기본은 쿠팡 파트너스 상품 추천 카드, 애드핏 코드는 지우지 않고 아래 AD_MODE 한 줄로 되돌린다
 //
-//   AD_MODE = "coupang" (기본) — [data-ad-slot] 자리마다 상품 사진(72×72)이 붙은 쿠팡 카드 1~3장 + 대가성 문구
+//   AD_MODE = "coupang" (기본) — [data-ad-slot] 자리마다 상품 사진(72×72)이 붙은 쿠팡 카드 1장 + 대가성 문구
 //   AD_MODE = "adfit"           — 2026-12-15까지 쓰던 카카오 애드핏 그대로 (아래 UNITS·fill·load·watch·report 코드)
 //   AD_MODE = "adsense"         — Google AdSense. 아래 ADSENSE_CLIENT·ADSENSE_SLOTS 를 채워야 동작하고, 비어 있으면 자리만 지운다(빈 칸을 남기지 않음)
 //
 // 카카오 애드핏 (AD_MODE = "adfit" 일 때)
 // 화면 너비를 보고 휴대폰용·PC용 중 '하나만' 불러온다. 둘 다 넣고 하나를 숨기면 보이지 않는 광고가 되어 정책 위반이 될 수 있다.
 // 자리: <div class="ad-slot" data-ad-slot="이름"></div>
-//   article-mid : 가이드 글 중간 (이 파일이 두 번째 소제목 앞에 자동으로 만든다, 소제목 4개 미만 글은 없음)
+//   article-mid : 가이드 글 중간 (기존 설정 호환용, 자동 삽입하지 않음)
 //   article-end : 가이드 글·목록·소개 끝
 //   app-bottom  : 메인 화면 맨 아래 (차트·예측·신호등 사이에는 넣지 않는다)
 // 광고 칸 요청·채움 횟수만 rudals.app 공용 집계(/api/ad)로 보낸다: 앱 이름·자리·기기 종류·상태뿐.
@@ -67,19 +67,6 @@
     document.body.appendChild(s);
   }
 
-  // 가이드 글 중간 자리 (애드핏·쿠팡 둘 다 같은 자리를 쓴다)
-  const page = document.querySelector("main.page");
-  if (page && /\/guide\/[^/]+\.html$/.test(location.pathname)) {
-    const heads = page.querySelectorAll(":scope > h2");
-    if (heads.length >= 4) {
-      const slot = document.createElement("div");
-      slot.className = "ad-slot";
-      slot.dataset.adSlot = "article-mid";
-      slot.setAttribute("aria-label", "광고");
-      heads[1].before(slot);
-    }
-  }
-
   // ───────── 쿠팡 파트너스 상품 추천 (AD_MODE = "coupang") ─────────
   // 상품은 2026-12-15 쿠팡 파트너스 Open API(products/search)로 고른 로켓배송 상품이고,
   // 링크는 같은 API 의 deeplink 에 subId=driftbtc 로 만들어 302 이동까지 확인한 단축 링크다.
@@ -99,8 +86,8 @@
   const COUPANG_LABEL = "차트 보는 책상에 두면 좋은 것";
   const COUPANG_DISCLOSURE = "이 추천은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.";
   const COUPANG_PRICE_NOTE = "상품 가격은 2026년 12월 15일 기준이며 바뀔 수 있어요.";
-  // 자리마다 꺼내 쓸 상품 수. 메인 아래 3장, 가이드 중간·끝 2장 — 한 페이지 안에서 같은 상품이 두 번 나오지 않는다.
-  const SLOT_TAKE = { "app-bottom": 3, "article-mid": 2, "article-end": 2 };
+  // 자리마다 꺼내 쓸 상품 수. 메인과 글 끝에 최대 한 장 — 한 페이지 안에서 같은 상품이 두 번 나오지 않는다.
+  const SLOT_TAKE = { "app-bottom": 1, "article-mid": 1, "article-end": 1 };
   // 자리가 여럿이면 이 순서대로 상품을 나눠 준다(먼저 보이는 자리에 앞 상품)
   const SLOT_ORDER = ["app-bottom", "article-mid", "article-end"];
 
@@ -176,7 +163,7 @@
 
   function coupangFill(el) {
     const slot = el.dataset.adSlot;
-    const items = take(SLOT_TAKE[slot] || 2);
+    const items = take(SLOT_TAKE[slot] || 1);
     if (!items.length) return el.remove();
 
     // 자리 엘리먼트(.ad-slot·data-ad-slot)는 남기지 않고 통째로 바꾼다. 그대로 두면

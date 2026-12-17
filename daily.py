@@ -189,8 +189,8 @@ def build(day: pd.Timestamp) -> tuple[str, str, str, dict] | None:
 <h2>오늘 예측</h2>
 <table><tr><th>기간</th><th>68% 범위</th><th>95% 범위</th></tr>
 <tr><td>하루 (내일 오전 9시)</td><td>{usd(n0['lo68'])} ~ {usd(n0['hi68'])}</td><td>{usd(n0['lo95'])} ~ {usd(n0['hi95'])}</td></tr>
-<tr><td>1주 ({pd.Timestamp(w0['t']).month}월 {pd.Timestamp(w0['t']).day}일 오전 9시)</td><td>{usd(w0['lo68'])} ~ {usd(w0['hi68'])}</td><td>{usd(w0['lo95'])} ~ {usd(w0['hi95'])}</td></tr></table>
-<p>하루 관점은 <b>{side}</b>{f' (오를 확률 {p_up * 100:.0f}%)' if p_up is not None else ''}이에요. 방향 관점은 동전 던지기보다 조금 나은 정도라 범위를 먼저 보는 게 좋아요.
+<tr><td>주간 마감 ({pd.Timestamp(w0['t']).month}월 {pd.Timestamp(w0['t']).day}일 오전 9시)</td><td>{usd(w0['lo68'])} ~ {usd(w0['hi68'])}</td><td>{usd(w0['lo95'])} ~ {usd(w0['hi95'])}</td></tr></table>
+<p>하루 관점은 <b>{side}</b>{f' (오를 확률 {p_up * 100:.0f}%)' if p_up is not None else ''}이에요. 방향은 모델의 추정이에요. 아래위 구간에 종가가 들어온 비율과 상승·하락을 맞힌 비율은 따로 봐야 해요.
 최근 24시간 변동성은 {rg.get('vol_24h_pct', 0):.2f}%로, 지난 1년 가운데 {rg.get('vol_rank', 0):.0f}%의 시간보다 컸어요{' — 신호등의 쉬는 구간 기준(상위 10%)을 넘었어요' if rg.get('vol_off') else ''}.</p>
 
 <h2>지금 상황을 과거와 비교하면</h2>
