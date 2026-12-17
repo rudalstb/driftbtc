@@ -35,7 +35,7 @@ EXTRA_HEAD: dict[str, str] = {}
 
 UPDATED_ISO = "2026-12-17"
 # 따로 고친 페이지의 마지막 수정일 (UPDATED 를 올리면 모든 안내 페이지 날짜가 같이 바뀌므로)
-PAGE_UPDATED = {"privacy.html": ("2026년 12월 17일", "2026-12-17")}
+PAGE_UPDATED = {p: ("2026년 12월 18일", "2026-12-18") for p in ("privacy.html", "about.html", "guide/forecast-range.html", "guide/stop-loss.html")}
 
 # 🔎 검색 등록 소유 확인 코드 (구글 서치 콘솔 · 네이버 서치어드바이저의 'HTML 태그' 방식에서 content="..." 안의 값만)
 # 넣고 python pages.py 를 실행하면 모든 글과 메인(index.html)에 들어간다
@@ -1063,10 +1063,11 @@ def write_sitemap() -> None:
         for f in guide_dir.glob("*.html"):
             static_paths.setdefault(f"guide/{f.name}", None)
     items = [(BASE, today)] + [(BASE + p, _lastmod(p)) for p in static_paths]
+    items.extend((BASE + "lab/" + p.name, _lastmod("lab/" + p.name)) for p in sorted((SITE / "lab").glob("*.html")))
     daily = sorted((SITE / "daily").glob("20*.html"), reverse=True) if (SITE / "daily").exists() else []
     if daily:
         items.append((BASE + "daily/index.html", daily[0].stem))
-        items += [(f"{BASE}daily/{f.name}", f.stem) for f in daily]
+        items += [(f"{BASE}daily/{f.name}", "2026-12-18" if "2026-11-16" <= f.stem <= "2026-12-17" else f.stem) for f in daily]
     weekly = sorted((SITE / "weekly").glob("20*.html"), reverse=True) if (SITE / "weekly").exists() else []
     if weekly:
         week_end = lambda f: (date.fromisoformat(f.stem) + timedelta(days=7)).isoformat()  # noqa: E731
