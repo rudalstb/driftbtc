@@ -21,6 +21,21 @@
       p.textContent=label+"  "+count+"/"+n+"일 · "+(100*count/n).toFixed(1)+"%";
       p.append(bar);bars.append(p);
     }
+    const regimes=get("regimeScores");regimes.replaceChildren();
+    const regime=r=>{const change=(r[4]-r[1])/r[1];return change>=.01?"상승":change<=-.01?"하락":"횡보"};
+    for(const group of ["상승","하락","횡보"]){
+      const rs=rows.filter(r=>regime(r)===group);
+      const p=document.createElement("p");
+      const hits=rs.filter(r=>r[k]<=r[4]&&r[4]<=r[k+1]).length;
+      const full=rs.filter(r=>r[k]<=r[3]&&r[2]<=r[k+1]).length;
+      p.textContent=group+" · "+(rs.length?rs.length+"일 중 종가 "+hits+"일, 장중 전체 "+full+"일 포함":"해당 일지 없음");
+      if(rs.length){const b=document.createElement("progress");b.max=rs.length;b.value=hits;b.style.cssText="display:block;width:100%;accent-color:#239887";p.append(b)}
+      regimes.append(p);
+    }
+    const miss=get("missCases");miss.replaceChildren();
+    const misses=rows.map(r=>({r,error:Math.max(r[k]-r[4],r[4]-r[k+1],0)})).filter(x=>x.error>0).sort((a,b)=>b.error-a.error).slice(0,3);
+    if(!misses.length)miss.textContent="선택한 일지 중 종가가 범위를 벗어난 날이 없어요.";
+    for(const {r,error} of misses){const a=document.createElement("a");a.href="/daily/"+r[0]+".html";a.textContent=r[0]+" · 경계까지 $"+error.toLocaleString()+" 차이 ("+regime(r)+")";a.style.cssText="display:block;padding:8px 0";miss.append(a)}
     const lo=Math.min(...rows.map(r=>Math.min(r[3],r[k])));
     const hi=Math.max(...rows.map(r=>Math.max(r[2],r[k+1])));
     const y=v=>194-(v-lo)/(hi-lo)*177;

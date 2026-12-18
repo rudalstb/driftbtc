@@ -601,6 +601,7 @@
       <p class="muted small">막대는 종가, 세로 선은 저가~고가, 음영은 예측 범위입니다. 왼쪽부터 오래된 순서예요.</p>
       <svg id="intervalPlot" viewBox="0 0 600 210" role="img" aria-label="날짜별 예측 범위와 종가 비교" style="width:100%;display:block"></svg>
       <p id="baseline" class="small"></p>
+      <h3>시장 상태별 예측 성적</h3><p class="muted small">당일 시가 대비 종가 변화율이 +1% 이상이면 상승, -1% 이하이면 하락, 그 사이면 횡보로 분류해요. 사후 분류입니다.</p><div id="regimeScores"></div><h3>가장 크게 빗나간 종가</h3><div id="missCases"></div>
       <details><summary>날짜별 수치와 원본 일지</summary><div id="intervalRows" style="max-height:300px;overflow:auto"></div></details>
       <p><a id="csvDaily" download="btc-intervals.csv">선택 기간 CSV 저장</a></p>
     </section>
