@@ -61,7 +61,16 @@ function ubRowsToTx(rows) {
     const kind = ubKind(g(row, "kind"));
     if (!kind) { if (row.some((c) => c !== "" && c != null)) skipped++; continue; }
     let coin = String(g(row, "coin") ?? "").trim().toUpperCase();
-    const market = String(g(row, "market") ?? "").trim().toUpperCase();
+    let market = String(g(row, "market") ?? "").trim().toUpperCase();
+    // '자산/마켓' 한 칸에 HOME/KRW 처럼 붙어 오면 코인과 마켓으로 나눈다
+    if (/[-\/]/.test(coin)) {
+      const parts = coin.split(/[-\/]/).filter(Boolean);
+      if (parts.length >= 2) {
+        if (parts[parts.length - 1] === "KRW") { market = market || "KRW"; coin = parts[0]; }
+        else if (parts[0] === "KRW") { market = market || "KRW"; coin = parts[parts.length - 1]; }
+        else { market = market || parts[parts.length - 1]; coin = parts[0]; }
+      }
+    }
     if (!coin && market) coin = market.split(/[-\/]/).pop();
     // 마켓이 원화가 아니면(BTC·USDT 마켓) 원화 손익을 낼 수 없어 따로 센다
     if ((kind === "buy" || kind === "sell") && market && !/KRW|원/.test(market)) { otherMarket++; continue; }
@@ -150,9 +159,14 @@ function ubParsePaste(text) {
     if (!kindM) continue;
     const kind = ubKind(kindM[0]);
     const tokens = body.replace(/	/g, " ").split(/\s+/).filter(Boolean);
-    const coin = (tokens.find((x) => /^[A-Z][A-Z0-9]{1,14}$/.test(x) && !/^(KRW|BTC|USDT)$/.test(x) ? true : false) ||
+    // 업비트 웹 표는 'HOME/KRW' 처럼 자산/마켓이 한 칸으로 오고, 수량에도 '2,291.1HOME' 처럼 기호가 붙는다
+    const pairM = body.match(/\b([A-Z][A-Z0-9]{1,14})\s*\/\s*(KRW|BTC|USDT)\b/) || body.match(/\b(KRW|BTC|USDT)\s*[-/]\s*([A-Z][A-Z0-9]{1,14})\b/);
+    const pairCoin = pairM ? (pairM[1] === "KRW" || pairM[1] === "BTC" || pairM[1] === "USDT" ? pairM[2] : pairM[1]) : "";
+    const pairMarket = pairM ? (pairM[1] === "KRW" || pairM[1] === "BTC" || pairM[1] === "USDT" ? pairM[1] : pairM[2]) : "";
+    const coin = (pairCoin ||
+      tokens.find((x) => /^[A-Z][A-Z0-9]{1,14}$/.test(x) && !/^(KRW|BTC|USDT)$/.test(x)) ||
       tokens.find((x) => /^[A-Z][A-Z0-9]{1,14}$/.test(x) && x !== "KRW") || "").toUpperCase();
-    const market = /BTC\s*마켓|BTC-|USDT\s*마켓|USDT-/.test(body) ? "OTHER" : "KRW";
+    const market = pairMarket && pairMarket !== "KRW" ? "OTHER" : /BTC\s*마켓|BTC-|USDT\s*마켓|USDT-/.test(body) ? "OTHER" : "KRW";
     const after = body.slice(body.indexOf(kindM[0]) + kindM[0].length);
     const nums = (after.match(/-?\d[\d,]*\.?\d*/g) || []).map((x) => parseFloat(x.replace(/,/g, ""))).filter((x) => Number.isFinite(x));
     const [qty, price, amount, fee] = nums;
