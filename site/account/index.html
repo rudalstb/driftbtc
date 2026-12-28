@@ -162,7 +162,7 @@
         <div class="table-wrap pc-only"><table id="mp-history" class="compact"></table></div>
         <div id="mp-history-m" class="m-only"></div>
       </details>
-      <p class="muted small" id="mp-note">비트겟·바이낸스 선물 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록의 ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
+      <p class="muted small" id="mp-note">비트겟·바이낸스 선물 계정의 실제 포지션을 조회 전용 키로 그대로 보여줍니다. 청산 기록은 비트겟·바이낸스 둘 다 보여줘요. 바이낸스 기록은 체결 내역으로 재구성한 값이라 진입 시각·펀딩비는 빠져 있고, ROE는 그 종목에 지금 설정된 배율로 추정한 값이에요. 투자 권유가 아닙니다.</p>
     </section>
 
     <div class="page-foot">
@@ -204,7 +204,8 @@ const pct = (v, d = 2) => {
   return (Number(s) === 0 ? "" : v > 0 ? "+" : "-") + s + "%";
 };
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const sideTag = (s) => `<span class="side-${s}">${s === "long" ? "롱" : "숏"}</span>`;
+const sideTag = (s) => `<span class="side-${s}">${s === "long" ? "롱" : s === "short" ? "숏" : "—"}</span>`;
+const exchTag = (h) => `<span class="muted small">${h.exchange === "binance" ? "바이낸스" : "비트겟"}</span>`;
 const shortTime = (ms) =>
   new Date(Number(ms)).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const token = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
@@ -539,7 +540,7 @@ function renderCombined(bgEquity, bgAvailable, bgUpnl) {
 // 청산 기록·월별·매매 해부는 기록이 바뀔 때만 다시 그려 5초 폴링 때마다 차트를 새로 만들지 않는다
 function tradeSig() {
   const list = mergedTrades();
-  const trades = list.map((t) => [t.id, t.symbol, t.side, t.entry, t.exit, t.size, t.pnl, t.net, t.fees, t.opened, t.closed, t.lev]);
+  const trades = list.map((t) => [t.id, t.exchange, t.symbol, t.side, t.entry, t.exit, t.size, t.pnl, t.net, t.fees, t.opened, t.closed, t.lev]);
   const leverage = Object.entries(lastPosData?.leverage || {}).sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify([archive.since || null, trades, leverage]);
 }
@@ -568,7 +569,7 @@ function renderPositions(d) {
   paintLivePositions();
   renderBinance(d.binance);
 
-  recentHistory = d.history || [];
+  recentHistory = [...(d.history || []), ...(d.binance?.history || [])];
   renderClosedTradesIfChanged();
 }
 
@@ -672,7 +673,7 @@ function renderHistory() {
 
   $("mp-history").innerHTML = hist.length
     ? `<thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>청산가</th><th>수량</th><th>순손익</th><th>ROE</th><th>수수료·펀딩</th><th>청산 시각</th></tr></thead><tbody>` +
-      hist.map((h) => `<tr><td>${h.symbol}</td><td>${sideTag(h.side)}</td><td>${num(h.entry)}</td><td>${num(h.exit)}</td><td>${h.size}</td>
+      hist.map((h) => `<tr><td>${h.symbol} ${exchTag(h)}</td><td>${sideTag(h.side)}</td><td>${h.entry != null ? num(h.entry) : "—"}</td><td>${h.exit != null ? num(h.exit) : "—"}</td><td>${h.size ?? "—"}</td>
         <td>${signed(h.net)}</td><td>${roeCell(h)}</td><td>${money(h.fees)}</td><td>${shortTime(h.closed)}</td></tr>`).join("") +
       `</tbody>` + historyTotal(hist)
     : `<tbody><tr><td class="mp-empty">${empty}</td></tr></tbody>`;
@@ -686,7 +687,7 @@ function renderHistory() {
     `<div class="pcard total"><div class="pcard-head"><div><b>합계 ${hist.length}건</b> · <span class="pos">${t.wins}승</span> <span class="neg">${t.losses}패</span> <span class="muted">(승률 ${t.rate}%)</span></div>
       <div class="pcard-pnl">${signed(t.net)}<span class="muted">수수료 ${money(t.fees)}</span></div></div></div>` +
     hist.map((h) => `<div class="hrow">
-        <div><b>${h.symbol}</b> ${sideTag(h.side)}<div class="muted small">${num(h.entry)} → ${num(h.exit)} · ${h.size}</div></div>
+        <div><b>${h.symbol}</b> ${exchTag(h)} ${sideTag(h.side)}<div class="muted small">${h.entry != null ? num(h.entry) : "—"} → ${h.exit != null ? num(h.exit) : "—"} · ${h.size ?? "—"}</div></div>
         <div class="hrow-r">${signed(h.net)} ${roeCell(h)}<div class="muted small">${shortTime(h.closed)}</div></div>
       </div>`).join("");
 }

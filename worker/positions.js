@@ -63,12 +63,14 @@ const liq = (v) => (num(v) > 0 ? num(v) : null);
 const cost = (...vs) => -sum(...vs);
 
 const histUta = (h) => ({
+  exchange: "bitget",
   id: h.positionId, symbol: h.symbol, side: h.posSide, entry: num(h.openPriceAvg), exit: num(h.closePriceAvg),
   size: num(h.closeTotalPos), pnl: num(h.cumRealisedPnl), net: num(h.netProfit),
   fees: cost(h.openFeeTotal, h.closeFeeTotal, h.totalFunding),
   opened: num(h.createdTime), closed: num(h.updatedTime),
 });
 const histClassic = (h) => ({
+  exchange: "bitget",
   id: h.positionId, symbol: h.symbol, side: h.holdSide, entry: num(h.openAvgPrice), exit: num(h.closeAvgPrice),
   size: num(h.closeTotalPos), pnl: num(h.pnl), net: num(h.netProfit),
   fees: cost(h.openFee, h.closeFee, h.totalFunding),
@@ -368,8 +370,8 @@ async function signHex(secret, message) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function binanceGet(env, path) {
-  const query = `recvWindow=10000&timestamp=${Date.now()}`;
+async function binanceGet(env, path, params = {}) {
+  const query = new URLSearchParams({ ...params, recvWindow: "10000", timestamp: String(Date.now()) }).toString();
   const signature = await signHex(env.BINANCE_API_SECRET, query);
   const res = await fetch(`https://fapi.binance.com${path}?${query}&signature=${signature}`, {
     headers: { "X-MBX-APIKEY": env.BINANCE_API_KEY },
@@ -383,6 +385,79 @@ async function binanceGet(env, path) {
     throw new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
   }
   return body;
+}
+
+// 바이낸스 청산 기록: 비트겟 같은 '닫힌 포지션' 조회가 없어서 실현손익 기록(income)으로
+// 청산한 종목을 찾고, 그 종목 체결(userTrades)에서 실현손익이 붙은 청산 체결만 모아
+// 주문 단위로 묶어 비트겟 기록과 같은 모양으로 만든다. 진입가는 청산가·수량·실현손익으로
+// 역산하고, 진입 시각과 펀딩비는 알 수 없어 비워 둔다(순손익 = 실현손익 - 청산 수수료).
+// 조회 전용 키로 GET 만 한다. 7일 단위로 끊어 묻고 1분 캐시한다.
+const BN_HIST_CACHE_MS = 60000;
+const bnHistCache = new Map(); // days -> { at, list }
+
+async function binanceChunks(env, path, params, days) {
+  const now = Date.now(), from = now - days * DAY, jobs = [];
+  for (let end = now; end > from; end -= 7 * DAY) {
+    const start = Math.max(end - 7 * DAY, from);
+    jobs.push(binanceGet(env, path, { ...params, startTime: String(start), endTime: String(end), limit: "1000" }));
+  }
+  return (await Promise.all(jobs)).flatMap((x) => (Array.isArray(x) ? x : []));
+}
+
+async function readBinanceHistory(env, days, levMap = {}) {
+  const income = await binanceChunks(env, "/fapi/v1/income", { incomeType: "REALIZED_PNL" }, days);
+  const symbols = [...new Set(income.map((x) => x.symbol).filter(Boolean))];
+  if (!symbols.length) return [];
+  let fills;
+  try {
+    fills = [];
+    for (const symbol of symbols) fills.push(...await binanceChunks(env, "/fapi/v1/userTrades", { symbol }, days));
+  } catch (e) {
+    // 체결 조회가 막히면 실현손익 기록만이라도 남긴다 (종목·손익·시각)
+    return income.map((x) => ({
+      exchange: "binance", id: `bn-inc-${x.tranId}`, symbol: x.symbol, side: null,
+      entry: null, exit: null, size: null, pnl: num(x.income), net: num(x.income),
+      fees: 0, opened: null, closed: num(x.time), lev: levMap[x.symbol] || null,
+    })).sort((a, b) => (b.closed || 0) - (a.closed || 0));
+  }
+  const groups = new Map();
+  for (const f of fills) {
+    const pnl = num(f.realizedPnl);
+    if (!pnl) continue; // 진입 체결은 실현손익이 0
+    const key = `${f.symbol}|${f.orderId}`;
+    const g = groups.get(key) || {
+      symbol: f.symbol, orderId: f.orderId, positionSide: f.positionSide, side: f.side,
+      qty: 0, notional: 0, pnl: 0, fees: 0, closed: 0,
+    };
+    const qty = Math.abs(num(f.qty) || 0);
+    g.qty += qty;
+    g.notional += qty * (num(f.price) || 0);
+    g.pnl += pnl;
+    if (["USDT", "USDC"].includes(f.commissionAsset)) g.fees += Math.abs(num(f.commission) || 0);
+    g.closed = Math.max(g.closed, num(f.time) || 0);
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g) => {
+    const side = g.positionSide === "LONG" ? "long" : g.positionSide === "SHORT" ? "short"
+      : g.side === "SELL" ? "long" : "short";
+    const exit = g.qty ? g.notional / g.qty : null;
+    // 롱: 손익 = (청산가-진입가)*수량, 숏: 손익 = (진입가-청산가)*수량 → 진입가 역산
+    const entry = exit != null && g.qty ? exit + (side === "long" ? -g.pnl / g.qty : g.pnl / g.qty) : null;
+    return {
+      exchange: "binance", id: `bn-${g.symbol}-${g.orderId}`, symbol: g.symbol, side,
+      entry, exit, size: g.qty || null, pnl: g.pnl, net: g.pnl - g.fees, fees: g.fees,
+      opened: null, closed: g.closed || null, lev: levMap[g.symbol] || null,
+    };
+  }).filter((h) => h.closed).sort((a, b) => b.closed - a.closed);
+}
+
+async function binanceHistory(env, days, levMap = {}) {
+  if (!env.BINANCE_API_KEY || !env.BINANCE_API_SECRET) return [];
+  const hit = bnHistCache.get(days);
+  if (hit && Date.now() - hit.at < BN_HIST_CACHE_MS) return hit.list;
+  const list = await readBinanceHistory(env, days, levMap);
+  bnHistCache.set(days, { at: Date.now(), list });
+  return list;
 }
 
 async function readBinance(env) {
@@ -406,8 +481,14 @@ async function readBinance(env) {
           margin, upnl, roe_pct: margin > 0 && upnl != null ? (upnl / margin) * 100 : null,
         };
       });
+    const levMap = {};
+    for (const p of Array.isArray(risks) ? risks : []) if (num(p.leverage)) levMap[p.symbol] = num(p.leverage);
+    let history = [], history_error;
+    try { history = (await binanceHistory(env, 30, levMap)).slice(0, 20); }
+    catch (e) { history_error = String(e.message || e).slice(0, 200); }
     return {
       configured: true,
+      history, history_error,
       account: {
         equity: num(acc.totalMarginBalance) ?? sum(acc.totalWalletBalance, acc.totalUnrealizedProfit),
         available: num(acc.availableBalance),
@@ -470,8 +551,22 @@ export default {
       // ?history=all : 최근 90일 청산 기록 전체 (월별 성적 보관용)
       if (new URL(request.url).searchParams.get("history") === "all") {
         if (!historyCache.body || Date.now() - historyCache.at > HISTORY_CACHE_MS) {
-          const history = await readHistoryAll(env);
-          historyCache = { at: Date.now(), body: JSON.stringify({ updated: Date.now(), mode, count: history.length, history }) };
+          const [bitgetHist, bn] = await Promise.all([
+            readHistoryAll(env),
+            (async () => {
+              let levMap = {};
+              try {
+                const risks = await binanceGet(env, "/fapi/v2/positionRisk");
+                for (const x of Array.isArray(risks) ? risks : []) if (num(x.leverage)) levMap[x.symbol] = num(x.leverage);
+              } catch (e) {}
+              return { list: await binanceHistory(env, 90, levMap) };
+            })().catch((e) => ({ list: [], error: String(e.message || e).slice(0, 200) })),
+          ]);
+          const seen = new Set();
+          const history = [...bitgetHist, ...bn.list]
+            .filter((h) => h && h.closed && !(h.id && seen.has(h.id)) && (h.id ? seen.add(h.id) : true))
+            .sort((a, b) => b.closed - a.closed);
+          historyCache = { at: Date.now(), body: JSON.stringify({ updated: Date.now(), mode, count: history.length, history, binance_history_error: bn.error }) };
         }
         return new Response(historyCache.body, { headers: cors });
       }
@@ -479,6 +574,11 @@ export default {
       const sinceParam = 0;
       if (!cache.body || Date.now() - cache.at > CACHE_MS || cache.since !== sinceParam) {
         const [d, binance] = await Promise.all([read(env), readBinance(env)]);
+        if (binance.history?.length) {
+          const seen = new Set((d.history || []).map((h) => h.id));
+          d.history = [...(d.history || []), ...binance.history.filter((h) => !seen.has(h.id))]
+            .sort((a, b) => (b.closed || 0) - (a.closed || 0)).slice(0, 40);
+        }
         let copy = null;
         try {
           copy = await readCopy(env);
