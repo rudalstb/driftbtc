@@ -439,10 +439,22 @@ async function binanceWalletGet(env, path, params) {
       try { body = JSON.parse(text); } catch {}
       if (!res.ok || body?.code) {
         const detail = body?.code ? `${body.code} ${body.msg || ""}` : text.replace(/\s+/g, " ").slice(0, 120);
-        throw new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
+        const err = new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
+        // 키·권한 오류(-2015/-2014/-1022)는 호스트를 바꿔도 같다. 다른 호스트의
+        // 404/451 로 진짜 원인이 가려지지 않게 바로 올리고, 조치법을 붙인다.
+        // 선물 조회(fapi)가 되는데 지갑(sapi)만 -2015 면 키에 Enable Reading 이
+        // 꺼져 있는 경우다 (Enable Futures 와 별개 권한).
+        if ([-2015, -2014, -1022].includes(Number(body?.code))) {
+          err.message += " — 바이낸스 API Management에서 이 키의 Enable Reading을 켜주세요 (Enable Withdrawals는 끄기)";
+          throw err;
+        }
+        throw err;
       }
       return body;
-    } catch (e) { lastErr = e; }
+    } catch (e) {
+      if (/-2015|-2014|-1022/.test(String(e.message))) throw e;
+      lastErr = e; // 지역(451)·일시 오류만 다음 호스트로
+    }
   }
   throw lastErr;
 }
@@ -465,7 +477,9 @@ async function binanceWalletFlows(env, days) {
   };
   const depR = await fetchAll("/sapi/v1/capital/deposit/hisrec").then((v) => ({ v }), (e) => ({ e }));
   const wdR = await fetchAll("/sapi/v1/capital/withdraw/history").then((v) => ({ v }), (e) => ({ e }));
-  if (!depR.e || !wdR.e) {
+  // 한쪽만 실패하고 다른 쪽도 비어 있으면(권한 문제 등) 선물 이체 폴백으로 간다
+  const walletEmpty = !(depR.v?.length || wdR.v?.length);
+  if ((!depR.e && !wdR.e) || (!walletEmpty && (!depR.e || !wdR.e))) {
     const deps = depR.v || [], wds = wdR.v || [];
     const wallet_error = [depR.e, wdR.e].filter(Boolean).map((e) => String(e.message || e)).join(" | ").slice(0, 200) || null;
     const records = [], seen = new Set();
@@ -486,15 +500,26 @@ async function binanceWalletFlows(env, days) {
   }
   {
     const walletErr = depR.e || wdR.e;
-    // 지갑 기록이 막힌 경우(권한·지역): 선물 이체 기록으로 대신한다. 7일 구간씩, 8개씩 나눠 묻는다
+    // 지갑 기록이 막힌 경우(권한·지역): 선물 이체 기록으로 대신한다.
+    // income 기록은 최근 3개월만 조회되므로 그 구간만 7일씩 묻는다
+    // (그보다 오래된 이체는 안 나온다 — 지갑 권한을 켜야 전체가 보인다).
+    // weight 가 큰 호출이라 4개씩만 병렬로, 구간 하나가 실패해도 나머지는 쓴다.
     const jobs = [];
-    for (let end = now; end > from; end -= 7 * DAY) jobs.push([Math.max(end - 7 * DAY, from), end]);
-    const rows = [];
-    for (let i = 0; i < jobs.length; i += 8) {
-      const batch = await Promise.all(jobs.slice(i, i + 8).map(([start, end]) =>
-        binanceGet(env, "/fapi/v1/income", { incomeType: "TRANSFER", startTime: String(start), endTime: String(end), limit: "1000" })));
-      for (const x of batch) if (Array.isArray(x)) rows.push(...x);
+    const incomeFrom = Math.max(from, now - 89 * DAY);
+    for (const incomeType of ["TRANSFER", "INTERNAL_TRANSFER"])
+      for (let end = now; end > incomeFrom; end -= 7 * DAY) jobs.push([incomeType, Math.max(end - 7 * DAY, incomeFrom), end]);
+    const rows = [], incomeErrors = [];
+    for (let i = 0; i < jobs.length; i += 4) {
+      const batch = await Promise.all(jobs.slice(i, i + 4).map(([incomeType, start, end]) =>
+        binanceGet(env, "/fapi/v1/income", { incomeType, startTime: String(start), endTime: String(end), limit: "1000" })
+          .then((v) => ({ v }), (e) => ({ e }))));
+      for (const x of batch) {
+        if (Array.isArray(x.v)) rows.push(...x.v);
+        else if (x.e) incomeErrors.push(String(x.e.message || x.e));
+      }
     }
+    if (!rows.length && incomeErrors.length === jobs.length)
+      throw new Error(`지갑: ${String(walletErr.message || walletErr).slice(0, 160)} | 선물 이체: ${incomeErrors[0].slice(0, 120)}`);
     const records = [], seen = new Set();
     for (const r of rows) {
       const amt = num(r.income) || 0;
