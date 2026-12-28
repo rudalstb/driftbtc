@@ -213,24 +213,28 @@ async function walletRecords(env, kind, windows = 16) {
   for (const path of paths) {
     if (mode === "uta" && path.includes("/v2/")) continue;
     try {
-      const out = [];
+      const out = [], winErrors = [];
       // 통합 계정(v3)은 한 번에 30일까지만 → 29일 단위로 2년치(25구간). 다음 쪽은 cursor 또는 idLessThan
+      // 한 구간이 실패해도 받은 기록은 버리지 않는다 (전부 실패했을 때만 오류로 올린다)
       for (let end = now, i = 0; i < windows; i++, end -= 29 * DAY) {
         const start = end - 29 * DAY;
         let next = "";
-        for (let page = 0; page < 10; page++) {
-          const params = { startTime: String(start), endTime: String(end), limit: "100" };
-          if (next) params[path.includes("/v3/") ? "cursor" : "idLessThan"] = next;
-          const d = await getRetry(env, path, params, 4);
-          await sleep(250); // 지갑 기록 API 는 호출 제한이 빡빡하다
-          const list = Array.isArray(d) ? d : d?.list || [];
-          out.push(...list);
-          const more = d?.cursor || list[list.length - 1]?.orderId || list[list.length - 1]?.id;
-          if (list.length < 100 || !more || more === next) break;
-          next = more;
-        }
+        try {
+          for (let page = 0; page < 10; page++) {
+            const params = { startTime: String(start), endTime: String(end), limit: "100" };
+            if (next) params[path.includes("/v3/") ? "cursor" : "idLessThan"] = next;
+            const d = await getRetry(env, path, params, 4);
+            await sleep(250); // 지갑 기록 API 는 호출 제한이 빡빡하다
+            const list = Array.isArray(d) ? d : d?.list || [];
+            out.push(...list);
+            const more = d?.cursor || list[list.length - 1]?.orderId || list[list.length - 1]?.id;
+            if (list.length < 100 || !more || more === next) break;
+            next = more;
+          }
+        } catch (e) { winErrors.push(String(e.message || e)); }
       }
-      return out;
+      if (winErrors.length === windows && !out.length) throw new Error(winErrors[0]);
+      return { list: out, errors: winErrors };
     } catch (e) {
       lastErr = lastErr ? new Error(`${lastErr.message} | ${e.message}`) : e;
     }
@@ -283,15 +287,19 @@ async function readFlows(env, windows = 16) {
       if (t && (!out.since || t < out.since)) out.since = t;
     }
   };
-  try { tally(await walletRecords(env, "deposit", windows), "deposits_usd", "deposit_n", "last_deposit"); }
-  catch (e) { out.errors.push("비트겟 입금 기록: " + String(e.message || e)); }
-  try { tally(await walletRecords(env, "withdraw", windows), "withdrawals_usd", "withdrawal_n", "last_withdrawal"); }
-  catch (e) { out.errors.push("비트겟 출금 기록: " + String(e.message || e)); }
+  for (const [kind, key, nKey, lastKey, label] of [["deposit", "deposits_usd", "deposit_n", "last_deposit", "입금"], ["withdraw", "withdrawals_usd", "withdrawal_n", "last_withdrawal", "출금"]]) {
+    try {
+      const r = await walletRecords(env, kind, windows);
+      tally(r.list, key, nKey, lastKey);
+      if (r.errors.length) out.errors.push(`비트겟 ${label} 기록 일부 구간 실패 (${r.errors.length}/${windows}): ` + r.errors[0]);
+    } catch (e) { out.errors.push(`비트겟 ${label} 기록: ` + String(e.message || e)); }
+  }
   // 바이낸스: 현물 지갑 입출금 기록. 키가 없으면 건너뛰고, 조회가 막히면 선물 이체 기록으로 대신한다
   if (env.BINANCE_API_KEY && env.BINANCE_API_SECRET) {
     try {
       const bn = await binanceWalletFlows(env, windows * 29);
       out.binance_source = bn.source;
+      if (bn.wallet_error) out.binance_error = bn.wallet_error;
       for (const r of bn.records) {
         out.records.push(r);
         if (STABLE.has(r.coin)) {
@@ -304,6 +312,9 @@ async function readFlows(env, windows = 16) {
       out.binance_error = String(e.message || e).slice(0, 200);
       out.errors.push("바이낸스 입출금 기록: " + out.binance_error);
     }
+  } else {
+    out.binance_error = "바이낸스 키가 서버에 없어요";
+    out.errors.push("바이낸스 입출금 기록: " + out.binance_error);
   }
   out.records.sort((a, b) => (b.t || 0) - (a.t || 0));
   out.updated = Date.now();
@@ -452,11 +463,11 @@ async function binanceWalletFlows(env, days) {
     }
     return out;
   };
-  try {
-    const [deps, wds] = await Promise.all([
-      fetchAll("/sapi/v1/capital/deposit/hisrec"),
-      fetchAll("/sapi/v1/capital/withdraw/history"),
-    ]);
+  const depR = await fetchAll("/sapi/v1/capital/deposit/hisrec").then((v) => ({ v }), (e) => ({ e }));
+  const wdR = await fetchAll("/sapi/v1/capital/withdraw/history").then((v) => ({ v }), (e) => ({ e }));
+  if (!depR.e || !wdR.e) {
+    const deps = depR.v || [], wds = wdR.v || [];
+    const wallet_error = [depR.e, wdR.e].filter(Boolean).map((e) => String(e.message || e)).join(" | ").slice(0, 200) || null;
     const records = [], seen = new Set();
     for (const r of deps) {
       if (![1, 6].includes(Number(r.status))) continue; // 1 성공, 6 입금됐으나 출금 불가
@@ -471,8 +482,10 @@ async function binanceWalletFlows(env, days) {
       const t = num(r.completeTime) || Date.parse(r.applyTime || "") || null;
       records.push({ exchange: "binance", kind: "withdraw", coin: String(r.coin || "").toUpperCase(), size: Math.abs(num(r.amount) || 0), fee: num(r.transactionFee), t, type: r.transferType ?? null, status: r.status, chain: r.network || null });
     }
-    return { source: "wallet", records };
-  } catch (walletErr) {
+    return { source: "wallet", records, wallet_error };
+  }
+  {
+    const walletErr = depR.e || wdR.e;
     // 지갑 기록이 막힌 경우(권한·지역): 선물 이체 기록으로 대신한다. 7일 구간씩, 8개씩 나눠 묻는다
     const jobs = [];
     for (let end = now; end > from; end -= 7 * DAY) jobs.push([Math.max(end - 7 * DAY, from), end]);
@@ -488,8 +501,8 @@ async function binanceWalletFlows(env, days) {
       if (!amt || seen.has(r.tranId)) continue; seen.add(r.tranId);
       records.push({ exchange: "binance", kind: amt > 0 ? "deposit" : "withdraw", coin: String(r.asset || "").toUpperCase(), size: Math.abs(amt), fee: null, t: num(r.time), type: "futures-transfer", status: null, chain: null });
     }
-    if (!records.length) throw walletErr;
-    return { source: "futures-transfer", records };
+    // 선물 이체도 비어 있으면 지갑 오류를 그대로 알려 화면에 이유가 보이게 한다
+    return { source: "futures-transfer", records, wallet_error: String(walletErr.message || walletErr).slice(0, 200) };
   }
 }
 

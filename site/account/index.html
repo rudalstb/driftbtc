@@ -583,7 +583,7 @@ function flowSummary() {
   const f = { ...empty(), by: { bitget: empty(), binance: empty() } };
   for (const r of flowsData.records) {
     if (!r.t || r.t < since) continue;
-    const ex = f.by[r.exchange] || (f.by[r.exchange] = empty());
+    const ex = f.by[r.exchange || "bitget"] || (f.by[r.exchange || "bitget"] = empty());
     if (!stable.has(r.coin)) { f.other++; ex.other++; continue; }
     if (r.kind === "deposit") { f.deposits_usd += r.size; f.deposit_n++; ex.deposits_usd += r.size; ex.deposit_n++; }
     else {
@@ -599,6 +599,11 @@ function renderSeed(bgEquity) {
   const box = $("mp-seed");
   const f = flowSummary();
   const auto = o.autoFlows === true && f && (f.deposits_usd > 0 || f.withdrawals_usd > 0);
+  if (!auto && flowsData?.errors?.length) {
+    box.hidden = false;
+    box.innerHTML = `<div>🏁 입출금 기록을 못 가져왔어</div>` + flowsData.errors.map((e) => `<div class="muted small">${e}</div>`).join("");
+    return;
+  }
   const seed = auto && f.deposits_usd > 0 ? f.deposits_usd : o.seed;
   const withdrawn = auto ? f.withdrawals_usd : o.withdrawn || 0;
   if (!seed) return;
@@ -617,11 +622,12 @@ function renderSeed(bgEquity) {
   let split = "";
   if (auto) {
     const line = (name, x) => `<div class="muted small">${name} 입금 <b>${usd(x.deposits_usd)}</b> (${x.deposit_n}건) · 출금 <b class="pos">${usd(x.withdrawals_usd)}</b> (${x.withdrawal_n}건${x.last_withdrawal ? ` · 마지막 출금 ${d(x.last_withdrawal)}` : ""})${x.other ? ` · 달러 외 코인 ${x.other}건 제외` : ""}</div>`;
-    const bnNote = flowsData.binance_error
-      ? `<div class="muted small">바이낸스 입출금 조회 실패 — 합계에 안 들어갔어</div>`
-      : flowsData.binance_source === "futures-transfer"
-        ? `<div class="muted small">바이낸스는 지갑 기록이 막혀 선물 이체 기록으로 집계했어</div>` : "";
-    split = line("비트겟", f.by.bitget) + line("바이낸스", f.by.binance) + bnNote;
+    const bnNote = flowsData.binance_source === "futures-transfer"
+      ? `<div class="muted small">바이낸스는 지갑 기록이 막혀 선물 이체 기록으로 집계했어${flowsData.binance_error ? ` (${flowsData.binance_error})` : ""}</div>`
+      : flowsData.binance_error
+        ? `<div class="muted small">바이낸스 입출금 조회 실패 — 합계에 안 들어갔어 (${flowsData.binance_error})</div>` : "";
+    const errNote = (flowsData.errors || []).filter((e) => !e.startsWith("바이낸스")).map((e) => `<div class="muted small">${e}</div>`).join("");
+    split = line("비트겟", f.by.bitget) + line("바이낸스", f.by.binance) + bnNote + errNote;
   }
   const src = auto
     ? `<span class="muted small">· 입출금 기록 자동 집계</span>`
@@ -630,10 +636,13 @@ function renderSeed(bgEquity) {
 }
 
 async function loadFlows() {
-  try {
-    const r = await fetch("https://driftbtc.vercel.app/api/acct?file=flows", { headers: { authorization: "Bearer " + token() }, cache: "no-store" });
-    if (r.ok) flowsData = await r.json();
-  } catch (e) {}
+  // 실시간 조회(/api/flows)를 먼저 쓰고, 실패하면 시간마다 저장되는 보관본으로 대신한다
+  for (const url of ["https://driftbtc.vercel.app/api/flows", "https://driftbtc.vercel.app/api/acct?file=flows"]) {
+    try {
+      const r = await fetch(url, { headers: { authorization: "Bearer " + token() }, cache: "no-store" });
+      if (r.ok) { flowsData = await r.json(); break; }
+    } catch (e) {}
+  }
   if (lastPosData) {
     const a = lastPosData.account || {};
     renderSeed(a.main_equity ?? a.equity);

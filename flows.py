@@ -47,12 +47,16 @@ def main() -> int:
         d = r.json()
         if r.status_code != 200 or "records" not in d:
             raise RuntimeError(d.get("error", r.status_code))
-        if d.get("errors"):
+        if d.get("errors") and not d["records"]:
             raise RuntimeError(" / ".join(d["errors"]))
+        if d.get("errors"):
+            print("일부 조회 실패 (받은 기록은 저장): " + " / ".join(d["errors"]))
     except Exception as e:  # 중계 서버 문제로 예측 갱신까지 멈추지 않도록 경고만 남긴다
         print(f"입출금 기록을 받지 못했어요 (기존 기록 유지): {e}")
         return 0
-    out = {"updated": d.get("updated"), "records": d["records"]}
+    out = {"updated": d.get("updated"), "records": d["records"],
+           "errors": d.get("errors") or [], "binance_source": d.get("binance_source"),
+           "binance_error": d.get("binance_error")}
     try:
         rs = requests.post(
             ACCT,
