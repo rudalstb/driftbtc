@@ -299,6 +299,7 @@ async function readFlows(env, windows = 16) {
     try {
       const bn = await binanceWalletFlows(env, windows * 29);
       out.binance_source = bn.source;
+      out.binance_debug = bn.debug || null;
       if (bn.wallet_error) out.binance_error = bn.wallet_error;
       for (const r of bn.records) {
         out.records.push(r);
@@ -459,6 +460,31 @@ async function binanceWalletGet(env, path, params) {
   throw lastErr;
 }
 
+// 선물 계좌 이체 기록 (income TRANSFER/INTERNAL_TRANSFER). 최근 3개월만 조회된다.
+async function binanceFuturesTransfers(env, now, from) {
+  const jobs = [];
+  const incomeFrom = Math.max(from, now - 89 * DAY);
+  for (const incomeType of ["TRANSFER", "INTERNAL_TRANSFER"])
+    for (let end = now; end > incomeFrom; end -= 7 * DAY) jobs.push([incomeType, Math.max(end - 7 * DAY, incomeFrom), end]);
+  const rows = [], errors = [];
+  for (let i = 0; i < jobs.length; i += 4) {
+    const batch = await Promise.all(jobs.slice(i, i + 4).map(([incomeType, start, end]) =>
+      binanceGet(env, "/fapi/v1/income", { incomeType, startTime: String(start), endTime: String(end), limit: "1000" })
+        .then((v) => ({ v }), (e) => ({ e }))));
+    for (const x of batch) {
+      if (Array.isArray(x.v)) rows.push(...x.v);
+      else if (x.e) errors.push(String(x.e.message || x.e));
+    }
+  }
+  const records = [], seen = new Set();
+  for (const r of rows) {
+    const amt = num(r.income) || 0;
+    if (!amt || seen.has(r.tranId)) continue; seen.add(r.tranId);
+    records.push({ exchange: "binance", kind: amt > 0 ? "deposit" : "withdraw", coin: String(r.asset || "").toUpperCase(), size: Math.abs(amt), fee: null, t: num(r.time), type: "futures-transfer", status: null, chain: null });
+  }
+  return { records, errors, jobs: jobs.length };
+}
+
 async function binanceWalletFlows(env, days) {
   const now = Date.now(), from = now - days * DAY;
   const spans = [];
@@ -496,38 +522,23 @@ async function binanceWalletFlows(env, days) {
       const t = num(r.completeTime) || Date.parse(r.applyTime || "") || null;
       records.push({ exchange: "binance", kind: "withdraw", coin: String(r.coin || "").toUpperCase(), size: Math.abs(num(r.amount) || 0), fee: num(r.transactionFee), t, type: r.transferType ?? null, status: r.status, chain: r.network || null });
     }
-    return { source: "wallet", records, wallet_error };
+    const debug = { dep_raw: deps.length, wd_raw: wds.length, kept: records.length };
+    if (!records.length && !wallet_error) {
+      // 지갑 조회는 성공했는데 0건: 온체인 입출금이 없는 계좌일 수 있다
+      // (P2P·내부전송·페이로 들어온 돈은 capital 기록에 안 남는다).
+      // 최근 3개월 선물 이체라도 있으면 그걸로 집계한다.
+      const ft = await binanceFuturesTransfers(env, now, from).catch(() => null);
+      if (ft?.records.length)
+        return { source: "futures-transfer", records: ft.records, wallet_error: "지갑 입출금 기록 0건이라 최근 3개월 선물 이체로 집계했어", debug };
+    }
+    return { source: "wallet", records, wallet_error, debug };
   }
   {
     const walletErr = depR.e || wdR.e;
-    // 지갑 기록이 막힌 경우(권한·지역): 선물 이체 기록으로 대신한다.
-    // income 기록은 최근 3개월만 조회되므로 그 구간만 7일씩 묻는다
-    // (그보다 오래된 이체는 안 나온다 — 지갑 권한을 켜야 전체가 보인다).
-    // weight 가 큰 호출이라 4개씩만 병렬로, 구간 하나가 실패해도 나머지는 쓴다.
-    const jobs = [];
-    const incomeFrom = Math.max(from, now - 89 * DAY);
-    for (const incomeType of ["TRANSFER", "INTERNAL_TRANSFER"])
-      for (let end = now; end > incomeFrom; end -= 7 * DAY) jobs.push([incomeType, Math.max(end - 7 * DAY, incomeFrom), end]);
-    const rows = [], incomeErrors = [];
-    for (let i = 0; i < jobs.length; i += 4) {
-      const batch = await Promise.all(jobs.slice(i, i + 4).map(([incomeType, start, end]) =>
-        binanceGet(env, "/fapi/v1/income", { incomeType, startTime: String(start), endTime: String(end), limit: "1000" })
-          .then((v) => ({ v }), (e) => ({ e }))));
-      for (const x of batch) {
-        if (Array.isArray(x.v)) rows.push(...x.v);
-        else if (x.e) incomeErrors.push(String(x.e.message || x.e));
-      }
-    }
-    if (!rows.length && incomeErrors.length === jobs.length)
-      throw new Error(`지갑: ${String(walletErr.message || walletErr).slice(0, 160)} | 선물 이체: ${incomeErrors[0].slice(0, 120)}`);
-    const records = [], seen = new Set();
-    for (const r of rows) {
-      const amt = num(r.income) || 0;
-      if (!amt || seen.has(r.tranId)) continue; seen.add(r.tranId);
-      records.push({ exchange: "binance", kind: amt > 0 ? "deposit" : "withdraw", coin: String(r.asset || "").toUpperCase(), size: Math.abs(amt), fee: null, t: num(r.time), type: "futures-transfer", status: null, chain: null });
-    }
-    // 선물 이체도 비어 있으면 지갑 오류를 그대로 알려 화면에 이유가 보이게 한다
-    return { source: "futures-transfer", records, wallet_error: String(walletErr.message || walletErr).slice(0, 200) };
+    const ft = await binanceFuturesTransfers(env, now, from);
+    if (!ft.records.length && ft.errors.length === ft.jobs)
+      throw new Error(`지갑: ${String(walletErr.message || walletErr).slice(0, 160)} | 선물 이체: ${ft.errors[0].slice(0, 120)}`);
+    return { source: "futures-transfer", records: ft.records, wallet_error: String(walletErr.message || walletErr).slice(0, 200), debug: { dep_raw: depR.v?.length || 0, wd_raw: wdR.v?.length || 0, kept: ft.records.length } };
   }
 }
 
