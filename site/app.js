@@ -240,14 +240,123 @@ let upbit = null;
 let upbitEth = null;
 let nq = null; // 나스닥100 선물 { price, prev, time }
 
-// 환율과 업비트 가격은 Vercel 중계(api/fx.js)에서 함께 받는다 (업비트를 브라우저에서 직접 부르면 막힘)
-async function loadFx() {
+// 업비트 원화 시세(KRW-BTC·KRW-ETH)는 브라우저가 업비트 공개 웹소켓에 직접 붙어 실시간으로 받는다.
+// (예전에는 Vercel 중계 /api/fx 가 3초마다 대신 받아 줬다 → 그 함수 실행을 없애는 것이 이 연결의 목적)
+// 업비트는 Origin 헤더가 붙은 요청(브라우저)을 10초에 1번으로 제한하므로, 연결에 실패하면 10초 넘게 쉬었다 다시 붙는다.
+// 그동안은 예전처럼 /api/fx 에서 업비트 가격을 받아(폴백) 화면이 비거나 멈추지 않게 한다.
+// 환율·나스닥 선물은 CORS 로 막혀 있어 여전히 /api/fx?lite=1 에서 받되 60초마다 한 번만 부른다(서버 CDN 도 60초 캐시).
+const UPBIT_WS_URL = "wss://api.upbit.com/websocket/v1";
+const upbitDecoder = new TextDecoder();
+let upbitWs = null, upbitWsOk = false, upbitWsTryAt = 0, upbitWsRetry = 0, upbitRetryTimer = null, upbitOpenTimer = null, upbitPingTimer = null, upbitLastMsg = 0;
+let upbitRenderTimer = null;
+
+// 시세가 여러 번 들어와도 화면 그리기는 0.25초에 한 번만
+function paintUpbitSoon() {
+  if (upbitRenderTimer) return;
+  upbitRenderTimer = setTimeout(() => {
+    upbitRenderTimer = null;
+    renderKimp();
+    renderEth();
+  }, 250);
+}
+
+function updateUpbit(code, price) {
+  if (!Number.isFinite(price) || price <= 0) return;
+  if (code === "KRW-BTC") upbit = price;
+  else if (code === "KRW-ETH") upbitEth = price;
+  else return;
+  paintUpbitSoon();
+}
+
+function clearUpbitTimers() {
+  if (upbitRetryTimer) { clearTimeout(upbitRetryTimer); upbitRetryTimer = null; }
+  if (upbitOpenTimer) { clearTimeout(upbitOpenTimer); upbitOpenTimer = null; }
+}
+
+function disconnectUpbitWs() {
+  clearUpbitTimers();
+  if (upbitPingTimer) { clearInterval(upbitPingTimer); upbitPingTimer = null; }
+  upbitWsOk = false;
+  upbitLastMsg = 0;
+  if (upbitWs) {
+    const ws = upbitWs;
+    upbitWs = null;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch (e) {}
+  }
+}
+
+function retryUpbitWs(ms) {
+  if (upbitRetryTimer || document.hidden) return;
+  upbitRetryTimer = setTimeout(() => {
+    upbitRetryTimer = null;
+    connectUpbitWs();
+  }, ms);
+}
+
+function connectUpbitWs() {
+  if (upbitWs || document.hidden) return;
+  // 업비트 Origin 제한(10초에 1번): 마지막 연결 시도에서 10.5초가 지나지 않았으면 기다렸다 붙는다
+  const wait = 10500 - (Date.now() - upbitWsTryAt);
+  if (wait > 0) { retryUpbitWs(wait); return; }
+  upbitWsTryAt = Date.now();
+  let ws;
+  try {
+    ws = new WebSocket(UPBIT_WS_URL);
+    ws.binaryType = "arraybuffer"; // 업비트는 바이너리 프레임(축약 JSON)으로 보낸다
+  } catch (e) { retryUpbitWs(10500); return; }
+  upbitWs = ws;
+  upbitOpenTimer = setTimeout(() => {
+    upbitOpenTimer = null;
+    if (upbitWs === ws && ws.readyState === 0) { try { ws.close(); } catch (e) {} }
+  }, 8000);
+  ws.onopen = () => {
+    if (upbitOpenTimer) { clearTimeout(upbitOpenTimer); upbitOpenTimer = null; }
+    upbitWsRetry = 0;
+    upbitLastMsg = Date.now();
+    ws.send(JSON.stringify([{ ticket: "driftbtc-" + Date.now() }, { type: "ticker", codes: ["KRW-BTC", "KRW-ETH"] }, { format: "SIMPLE" }]));
+    upbitWsOk = true;
+    // 연결 유지: 120초 동안 아무 데이터도 오가지 않으면 업비트가 끊는다 → 60초 넘게 조용하면 PING 메시지
+    if (upbitPingTimer) clearInterval(upbitPingTimer);
+    upbitPingTimer = setInterval(() => {
+      if (!upbitWs || upbitWs.readyState !== 1) return;
+      const quiet = Date.now() - upbitLastMsg;
+      if (quiet > 60 * 1000) { try { upbitWs.send("PING"); } catch (e) {} }
+      if (quiet > 150 * 1000) { try { upbitWs.close(); } catch (e) {} } // 응답까지 없으면 끊고 다시 붙는다(그사이 폴백)
+    }, 15 * 1000);
+  };
+  ws.onmessage = (ev) => {
+    upbitLastMsg = Date.now();
+    let d;
+    try {
+      const txt = typeof ev.data === "string" ? ev.data : upbitDecoder.decode(ev.data);
+      d = JSON.parse(txt);
+    } catch (e) { return; }
+    if (d?.ty === "ticker" || d?.type === "ticker") updateUpbit(d.cd || d.code, Number(d.tp ?? d.trade_price));
+    // {"status":"UP"} 은 PING 에 대한 응답이라 그대로 둔다
+  };
+  ws.onclose = () => {
+    if (upbitOpenTimer) { clearTimeout(upbitOpenTimer); upbitOpenTimer = null; }
+    if (upbitPingTimer) { clearInterval(upbitPingTimer); upbitPingTimer = null; }
+    if (upbitWs === ws) upbitWs = null;
+    upbitWsOk = false;
+    upbitLastMsg = 0;
+    if (!document.hidden) {
+      upbitWsRetry++;
+      // 10초에 1번 제한이 풀릴 때까지: 첫 재시도 10.5초, 그 뒤로는 20·40·60초까지 늘려 다른 방문자와 부딪히지 않게
+      retryUpbitWs(Math.min(60000, 10500 * 2 ** (upbitWsRetry - 1)));
+      loadFxFallback(); // 웹소켓이 끊긴 동안은 예전 중계에서 업비트 가격을 받아 둔다
+    }
+  };
+  ws.onerror = () => { try { ws?.close(); } catch (e) {} };
+}
+
+// 환율·나스닥 선물: Vercel 중계 /api/fx?lite=1 (CORS 로 막혀 있는 것만). 서버 CDN 60초 캐시 + 60초마다 한 번
+async function loadMacro() {
   if (!window.FX_URL) return;
   try {
-    const r = await fetch(window.FX_URL, { cache: "no-store" });
+    const r = await fetch(window.FX_URL + "?lite=1", { cache: "no-store" });
     const j = await r.json();
-    if (j.upbit) upbit = j.upbit;
-    if (j.upbit_eth) upbitEth = j.upbit_eth;
     if (j.nq) nq = j.nq;
     if (j.rate) {
       const first = FX == null;
@@ -258,6 +367,31 @@ async function loadFx() {
     renderEth();
     renderNq();
   } catch (e) {}
+}
+
+// 업비트 웹소켓이 끊겼을 때만 부르는 예전 중계(환율·나스닥·업비트 가격을 한 번에). 웹소켓이 살아 있으면 아무것도 안 한다
+let fxFallbackBusy = false;
+async function loadFxFallback() {
+  if (!window.FX_URL || fxFallbackBusy || document.hidden) return;
+  fxFallbackBusy = true;
+  try {
+    const r = await fetch(window.FX_URL, { cache: "no-store" });
+    const j = await r.json();
+    if (j.upbit) upbit = Number(j.upbit);
+    if (j.upbit_eth) upbitEth = Number(j.upbit_eth);
+    if (j.nq) nq = j.nq;
+    if (j.rate) {
+      const first = FX == null;
+      FX = j.rate;
+      if (first && CUR === "KRW") rerenderAll();
+    }
+    renderKimp();
+    renderEth();
+    renderNq();
+  } catch (e) {
+  } finally {
+    fxFallbackBusy = false;
+  }
 }
 
 // 나스닥100 선물: 지수 포인트라 통화 표시와 상관없이 숫자 그대로 (야후 무료 시세라 약 10분 지연)
@@ -885,23 +1019,30 @@ document.querySelectorAll(".tabs button").forEach((b) =>
 );
 
 connectSpotWs();
+connectUpbitWs();
 pollReport().then(pollLive);
 setInterval(pollLive, 5000);
-loadFx();
+loadMacro();
 // Vercel 함수(fx)는 탭이 보일 때만 부른다. 내려 둔 탭이 계속 부르면 Vercel 무료 CPU(월 4시간)를 다 쓴다.
+// 환율·나스닥 선물은 60초마다 한 번만(CDN 이 60초 캐시하니 함수는 더 드물게 돈다).
+// 업비트 가격은 웹소켓으로 직접 받고, 웹소켓이 끊긴 동안만 15초마다 예전 중계(/api/fx)에서 받아 둔다.
 // 다시 보이면 바로 새로 받는다 (아래 visibilitychange)
-setInterval(() => { if (!document.hidden) loadFx(); }, 10 * 1000); // 업비트 가격 때문에 10초마다 (환율은 서버에서 1분 단위)
+setInterval(() => { if (!document.hidden) loadMacro(); }, 60 * 1000);
+setInterval(() => { if (!document.hidden && !upbitWsOk) loadFxFallback(); }, 15 * 1000);
 document.querySelectorAll("#cur-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cur === CUR));
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     disconnectSpotWs();
+    disconnectUpbitWs();
     return;
   }
   connectSpotWs();
+  connectUpbitWs();
   pollLive();
   pollEth();
-  loadFx();
+  loadMacro();
+  if (!upbitWsOk) loadFxFallback();
 });
 
 // 👀 방문자 수: 브라우저마다 임의의 번호를 하나 만들어 같은 사람을 한 번만 센다 (개인정보 저장 없음)

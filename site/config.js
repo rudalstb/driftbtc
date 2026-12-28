@@ -18,7 +18,8 @@
 // 방문자 수 집계 주소 (Vercel 서버리스 함수, api/visit.js). 저장소(Upstash Redis)를 연결하기 전에는 표시되지 않는다
 window.VISIT_URL = "https://driftbtc.vercel.app/api/visit";
 
-// 달러→원화 환율 중계 주소 (Vercel 서버리스 함수, api/fx.js). 원화 표시·김치 프리미엄 계산에 쓴다
+// 달러→원화 환율·나스닥 선물 중계 주소 (Vercel 서버리스 함수, lib/routes/fx.js). 원화 표시·김치 프리미엄 계산에 쓴다
+// 메인 화면은 ?lite=1 로 환율·나스닥만 60초마다 받고, 업비트 원화 시세는 업비트 웹소켓에서 브라우저가 직접 받는다
 window.FX_URL = "https://driftbtc.vercel.app/api/fx";
 
 // 오늘 한마디·롱/숏 투표 (Vercel 서버리스 함수, api/say.js). 비워 두면 카드가 "불러올 수 없어요"로 남는다

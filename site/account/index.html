@@ -187,7 +187,7 @@ const SPOT_WS_URLS = [
   "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
 ];
 const BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public";
-const FX_API = "https://driftbtc.vercel.app/api/fx";
+const FX_API = "https://driftbtc.vercel.app/api/fx?lite=1"; // 나스닥 선물만 받는다(CDN 60초 캐시)
 const KEY = "driftbtc_acct_token";
 
 // 운영자 시드·출금 (원래 config.js 의 OPERATOR 값). 총 수익 = 누적 출금 + 현재 자산 − 누적 입금
@@ -215,7 +215,7 @@ let lastPosData = null, lastMainPositions = [], posUpdated = 0, posReceivedAt = 
 
 // ⏱ 자동 갱신 주기 — 계좌·증거금은 5초 폴링 유지, 시세·포지션 손익은 웹소켓으로 실시간 보간
 const POLL_MS = 5000;
-const NAS_POLL_MS = 30_000;
+const NAS_POLL_MS = 120_000; // 나스닥 선물은 약 10분 지연 시세라 2분에 한 번이면 충분(Vercel 함수 호출을 줄인다)
 const TICK_MS = 1000;
 const LIVE_PAINT_MS = 200;
 let nextPollAt = Date.now() + POLL_MS;
