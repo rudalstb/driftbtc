@@ -197,7 +197,8 @@ async function readHistoryAll(env) {
 
 // 카피트레이딩 팔로워 계좌: 프로젝트(따라 하는 트레이더)마다 잔고와 포지션을 일반 키로 읽는다
 // current-positions 는 마크가격·미실현손익을 주지 않아 공개 시세로 직접 계산한다
-// 💸 입금·출금 누계: 비트겟 지갑 기록(최대 90일 단위)을 2년치 되짚어 더한다. 1시간에 한 번만 새로 받는다
+// 💸 입금·출금 누계: 비트겟 지갑 기록 + 바이낸스 지갑 기록을 같은 기간 되짚어 거래소별로 더한다.
+// 1시간에 한 번만 새로 받는다. 기록마다 exchange 를 붙여 화면에서 나눠 보여준다.
 const FLOWS_CACHE_MS = 60 * 60 * 1000;
 let flowsCache = { at: 0, data: null };
 const STABLE = new Set(["USDT", "USDC", "USD"]);
@@ -240,13 +241,20 @@ async function walletRecords(env, kind, windows = 16) {
 const ok = (r) => !r.status || /success|succ|done|complete/i.test(String(r.status));
 
 // 시작일(ms) 이후 기록만으로 요약을 다시 만든다 (운영자가 "이 날부터 새 시드"라고 정한 경우)
+const emptyFlow = () => ({ deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other_n: 0, last_deposit: null, last_withdrawal: null });
 function summarizeFlows(f, sinceMs) {
   const recs = sinceMs ? f.records.filter((r) => r.t && r.t >= sinceMs) : f.records;
-  const out = { ...f, deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: [], last_deposit: null, last_withdrawal: null, since: sinceMs || f.since, records: recs };
+  const out = { ...f, deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: [], last_deposit: null, last_withdrawal: null, since: sinceMs || f.since, records: recs, by_exchange: { bitget: emptyFlow(), binance: emptyFlow() } };
   for (const r of recs) {
-    if (!STABLE.has(r.coin)) { out.other.push(r); continue; }
-    if (r.kind === "deposit") { out.deposits_usd += r.size; out.deposit_n++; out.last_deposit = Math.max(out.last_deposit || 0, r.t || 0); }
-    else { out.withdrawals_usd += r.size; out.withdrawal_n++; out.last_withdrawal = Math.max(out.last_withdrawal || 0, r.t || 0); }
+    const ex = out.by_exchange[r.exchange] || (out.by_exchange[r.exchange] = emptyFlow());
+    if (!STABLE.has(r.coin)) { out.other.push(r); ex.other_n++; continue; }
+    if (r.kind === "deposit") {
+      out.deposits_usd += r.size; out.deposit_n++; out.last_deposit = Math.max(out.last_deposit || 0, r.t || 0);
+      ex.deposits_usd += r.size; ex.deposit_n++; ex.last_deposit = Math.max(ex.last_deposit || 0, r.t || 0);
+    } else {
+      out.withdrawals_usd += r.size; out.withdrawal_n++; out.last_withdrawal = Math.max(out.last_withdrawal || 0, r.t || 0);
+      ex.withdrawals_usd += r.size; ex.withdrawal_n++; ex.last_withdrawal = Math.max(ex.last_withdrawal || 0, r.t || 0);
+    }
   }
   return out;
 }
@@ -254,7 +262,7 @@ function summarizeFlows(f, sinceMs) {
 // windows: 29일 구간 수 (기본 16 ≈ 15개월, 최대 40 ≈ 3년)
 async function readFlows(env, windows = 16) {
   if (windows === 16 && flowsCache.data && Date.now() - flowsCache.at < FLOWS_CACHE_MS) return flowsCache.data;
-  const out = { deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: [], errors: [], since: null, last_withdrawal: null, last_deposit: null, records: [] };
+  const out = { deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: [], errors: [], since: null, last_withdrawal: null, last_deposit: null, records: [], binance_source: null, binance_error: null };
   const tally = (list, key, nKey, lastKey) => {
     const seen = new Set();
     for (const r of list) {
@@ -264,25 +272,43 @@ async function readFlows(env, windows = 16) {
       const coin = String(r.coin || "").toUpperCase();
       const size = Math.abs(num(r.size) || 0);
       const t = num(r.cTime) || num(r.createdTime) || num(r.uTime) || num(r.updatedTime);
-      out.records.push({ kind: key === "deposits_usd" ? "deposit" : "withdraw", coin, size, fee: num(r.fee), t, type: r.dest || r.type || r.transferType || null, status: r.status || null, chain: r.chain || null });
+      out.records.push({ exchange: "bitget", kind: key === "deposits_usd" ? "deposit" : "withdraw", coin, size, fee: num(r.fee), t, type: r.dest || r.type || r.transferType || null, status: r.status || null, chain: r.chain || null });
       if (STABLE.has(coin)) {
         out[key] += size;
         out[nKey]++;
         if (!out[lastKey] || t > out[lastKey]) out[lastKey] = t;
       } else if (size) {
-        out.other.push({ kind: key === "deposits_usd" ? "deposit" : "withdraw", coin, size, t });
+        out.other.push({ exchange: "bitget", kind: key === "deposits_usd" ? "deposit" : "withdraw", coin, size, t });
       }
       if (t && (!out.since || t < out.since)) out.since = t;
     }
   };
   try { tally(await walletRecords(env, "deposit", windows), "deposits_usd", "deposit_n", "last_deposit"); }
-  catch (e) { out.errors.push("입금 기록: " + String(e.message || e)); }
+  catch (e) { out.errors.push("비트겟 입금 기록: " + String(e.message || e)); }
   try { tally(await walletRecords(env, "withdraw", windows), "withdrawals_usd", "withdrawal_n", "last_withdrawal"); }
-  catch (e) { out.errors.push("출금 기록: " + String(e.message || e)); }
+  catch (e) { out.errors.push("비트겟 출금 기록: " + String(e.message || e)); }
+  // 바이낸스: 현물 지갑 입출금 기록. 키가 없으면 건너뛰고, 조회가 막히면 선물 이체 기록으로 대신한다
+  if (env.BINANCE_API_KEY && env.BINANCE_API_SECRET) {
+    try {
+      const bn = await binanceWalletFlows(env, windows * 29);
+      out.binance_source = bn.source;
+      for (const r of bn.records) {
+        out.records.push(r);
+        if (STABLE.has(r.coin)) {
+          if (r.kind === "deposit") { out.deposits_usd += r.size; out.deposit_n++; out.last_deposit = Math.max(out.last_deposit || 0, r.t || 0); }
+          else { out.withdrawals_usd += r.size; out.withdrawal_n++; out.last_withdrawal = Math.max(out.last_withdrawal || 0, r.t || 0); }
+        } else if (r.size) out.other.push(r);
+        if (r.t && (!out.since || r.t < out.since)) out.since = r.t;
+      }
+    } catch (e) {
+      out.binance_error = String(e.message || e).slice(0, 200);
+      out.errors.push("바이낸스 입출금 기록: " + out.binance_error);
+    }
+  }
   out.records.sort((a, b) => (b.t || 0) - (a.t || 0));
   out.updated = Date.now();
   // 권한이 없어 둘 다 실패한 경우는 캐시하지 않고(권한 추가 즉시 반영되게) 짧게만 보관
-  if (windows === 16) flowsCache = { at: out.errors.length === 2 ? Date.now() - FLOWS_CACHE_MS + 60000 : Date.now(), data: out };
+  if (windows === 16) flowsCache = { at: !out.records.length && out.errors.length ? Date.now() - FLOWS_CACHE_MS + 60000 : Date.now(), data: out };
   return out;
 }
 
@@ -385,6 +411,86 @@ async function binanceGet(env, path, params = {}) {
     throw new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
   }
   return body;
+}
+
+// 바이낸스 현물 지갑 입금·출금 기록 (조회 전용 GET). 한 번에 89일 구간까지만 묻는다.
+// 호스트가 지역/권한으로 막히면 대체 호스트를 차례로 시도하고, 그래도 안 되면
+// 선물 계좌 이체 기록(income TRANSFER: +는 선물로 들어온 돈, -는 선물에서 나간 돈)으로 대신한다.
+async function binanceWalletGet(env, path, params) {
+  let lastErr = null;
+  for (const host of ["https://api.binance.com", "https://api1.binance.com", "https://api-gcp.binance.com"]) {
+    const query = new URLSearchParams({ ...params, recvWindow: "10000", timestamp: String(Date.now()) }).toString();
+    const signature = await signHex(env.BINANCE_API_SECRET, query);
+    try {
+      const res = await fetch(`${host}${path}?${query}&signature=${signature}`, { headers: { "X-MBX-APIKEY": env.BINANCE_API_KEY } });
+      const text = await res.text();
+      let body = null;
+      try { body = JSON.parse(text); } catch {}
+      if (!res.ok || body?.code) {
+        const detail = body?.code ? `${body.code} ${body.msg || ""}` : text.replace(/\s+/g, " ").slice(0, 120);
+        throw new Error(`${path}: HTTP ${res.status} ${detail}`.trim());
+      }
+      return body;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+async function binanceWalletFlows(env, days) {
+  const now = Date.now(), from = now - days * DAY;
+  const spans = [];
+  for (let end = now; end > from; end -= 89 * DAY) spans.push([Math.max(end - 89 * DAY, from), end]);
+  const fetchAll = async (path) => {
+    const out = [];
+    for (const [start, end] of spans) {
+      for (let offset = 0; offset < 5000; offset += 1000) {
+        const list = await binanceWalletGet(env, path, { startTime: String(start), endTime: String(end), limit: "1000", offset: String(offset) });
+        if (!Array.isArray(list)) break;
+        out.push(...list);
+        if (list.length < 1000) break;
+      }
+    }
+    return out;
+  };
+  try {
+    const [deps, wds] = await Promise.all([
+      fetchAll("/sapi/v1/capital/deposit/hisrec"),
+      fetchAll("/sapi/v1/capital/withdraw/history"),
+    ]);
+    const records = [], seen = new Set();
+    for (const r of deps) {
+      if (![1, 6].includes(Number(r.status))) continue; // 1 성공, 6 입금됐으나 출금 불가
+      const id = `bn-dep-${r.txId || r.id || `${r.coin}-${r.insertTime}-${r.amount}`}`;
+      if (seen.has(id)) continue; seen.add(id);
+      records.push({ exchange: "binance", kind: "deposit", coin: String(r.coin || "").toUpperCase(), size: Math.abs(num(r.amount) || 0), fee: null, t: num(r.insertTime), type: r.transferType ?? null, status: r.status, chain: r.network || null });
+    }
+    for (const r of wds) {
+      if (Number(r.status) !== 6) continue; // 6 완료만
+      const id = `bn-wd-${r.id || r.txId || `${r.coin}-${r.applyTime}-${r.amount}`}`;
+      if (seen.has(id)) continue; seen.add(id);
+      const t = num(r.completeTime) || Date.parse(r.applyTime || "") || null;
+      records.push({ exchange: "binance", kind: "withdraw", coin: String(r.coin || "").toUpperCase(), size: Math.abs(num(r.amount) || 0), fee: num(r.transactionFee), t, type: r.transferType ?? null, status: r.status, chain: r.network || null });
+    }
+    return { source: "wallet", records };
+  } catch (walletErr) {
+    // 지갑 기록이 막힌 경우(권한·지역): 선물 이체 기록으로 대신한다. 7일 구간씩, 8개씩 나눠 묻는다
+    const jobs = [];
+    for (let end = now; end > from; end -= 7 * DAY) jobs.push([Math.max(end - 7 * DAY, from), end]);
+    const rows = [];
+    for (let i = 0; i < jobs.length; i += 8) {
+      const batch = await Promise.all(jobs.slice(i, i + 8).map(([start, end]) =>
+        binanceGet(env, "/fapi/v1/income", { incomeType: "TRANSFER", startTime: String(start), endTime: String(end), limit: "1000" })));
+      for (const x of batch) if (Array.isArray(x)) rows.push(...x);
+    }
+    const records = [], seen = new Set();
+    for (const r of rows) {
+      const amt = num(r.income) || 0;
+      if (!amt || seen.has(r.tranId)) continue; seen.add(r.tranId);
+      records.push({ exchange: "binance", kind: amt > 0 ? "deposit" : "withdraw", coin: String(r.asset || "").toUpperCase(), size: Math.abs(amt), fee: null, t: num(r.time), type: "futures-transfer", status: null, chain: null });
+    }
+    if (!records.length) throw walletErr;
+    return { source: "futures-transfer", records };
+  }
 }
 
 // 바이낸스 청산 기록: 비트겟 같은 '닫힌 포지션' 조회가 없어서 실현손익 기록(income)으로

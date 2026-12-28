@@ -573,23 +573,28 @@ function renderPositions(d) {
   renderClosedTradesIfChanged();
 }
 
-// 🏁 시드·출금 요약 (원래 renderSeed 그대로)
+// 🏁 시드·출금 요약: 비트겟·바이낸스 입출금을 나눠 보여주고 합계로 총 수익을 낸다
 function flowSummary() {
   const o = OPERATOR;
   if (!flowsData?.records?.length) return null;
   const since = o.since ? Date.parse(o.since) : 0;
   const stable = new Set(["USDT", "USDC", "USD"]);
-  const f = { deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: 0, last_withdrawal: null };
+  const empty = () => ({ deposits_usd: 0, withdrawals_usd: 0, deposit_n: 0, withdrawal_n: 0, other: 0, last_withdrawal: null });
+  const f = { ...empty(), by: { bitget: empty(), binance: empty() } };
   for (const r of flowsData.records) {
     if (!r.t || r.t < since) continue;
-    if (!stable.has(r.coin)) { f.other++; continue; }
-    if (r.kind === "deposit") { f.deposits_usd += r.size; f.deposit_n++; }
-    else { f.withdrawals_usd += r.size; f.withdrawal_n++; f.last_withdrawal = Math.max(f.last_withdrawal || 0, r.t); }
+    const ex = f.by[r.exchange] || (f.by[r.exchange] = empty());
+    if (!stable.has(r.coin)) { f.other++; ex.other++; continue; }
+    if (r.kind === "deposit") { f.deposits_usd += r.size; f.deposit_n++; ex.deposits_usd += r.size; ex.deposit_n++; }
+    else {
+      f.withdrawals_usd += r.size; f.withdrawal_n++; f.last_withdrawal = Math.max(f.last_withdrawal || 0, r.t);
+      ex.withdrawals_usd += r.size; ex.withdrawal_n++; ex.last_withdrawal = Math.max(ex.last_withdrawal || 0, r.t);
+    }
   }
   return f;
 }
 
-function renderSeed(equity) {
+function renderSeed(bgEquity) {
   const o = OPERATOR;
   const box = $("mp-seed");
   const f = flowSummary();
@@ -599,16 +604,29 @@ function renderSeed(equity) {
   if (!seed) return;
   box.hidden = false;
   const d = (ms) => { const k = new Date(ms + 9 * 3600e3); return `${k.getUTCMonth() + 1}/${k.getUTCDate()}`; };
+  // 바이낸스 입출금이 집계에 들어간 경우에만 바이낸스 자산도 현재 자산에 합친다 (범위를 맞춘다)
+  const bnIn = auto && (f.by.binance.deposit_n > 0 || f.by.binance.withdrawal_n > 0);
+  const bnEquity = lastPosData?.binance?.account?.equity;
+  const equity = bgEquity == null ? null : bgEquity + (bnIn && bnEquity != null ? bnEquity : 0);
   let total = "";
   if (equity != null) {
     const profit = withdrawn + equity - seed;
     total = `<div class="seed-total">총 수익 ${signed(profit)} <span class="${profit >= 0 ? "pos" : "neg"}">(${pct((profit / seed) * 100, 0)})</span>
-      <span class="muted small">= 누적 출금 ${usd(withdrawn)} + 현재 자산 ${money(equity)} − 누적 입금 ${usd(seed)}</span></div>`;
+      <span class="muted small">= 누적 출금 합계 ${usd(withdrawn)} + 현재 자산 ${money(equity)}${bnIn ? " (비트겟+바이낸스)" : ""} − 누적 입금 합계 ${usd(seed)}</span></div>`;
+  }
+  let split = "";
+  if (auto) {
+    const line = (name, x) => `<div class="muted small">${name} 입금 <b>${usd(x.deposits_usd)}</b> (${x.deposit_n}건) · 출금 <b class="pos">${usd(x.withdrawals_usd)}</b> (${x.withdrawal_n}건${x.last_withdrawal ? ` · 마지막 출금 ${d(x.last_withdrawal)}` : ""})${x.other ? ` · 달러 외 코인 ${x.other}건 제외` : ""}</div>`;
+    const bnNote = flowsData.binance_error
+      ? `<div class="muted small">바이낸스 입출금 조회 실패 — 합계에 안 들어갔어</div>`
+      : flowsData.binance_source === "futures-transfer"
+        ? `<div class="muted small">바이낸스는 지갑 기록이 막혀 선물 이체 기록으로 집계했어</div>` : "";
+    split = line("비트겟", f.by.bitget) + line("바이낸스", f.by.binance) + bnNote;
   }
   const src = auto
-    ? `<span class="muted small">· 비트겟 입출금 기록 자동 집계 (입금 ${f.deposit_n}건 · 출금 ${f.withdrawal_n}건${f.last_withdrawal ? ` · 마지막 출금 ${d(f.last_withdrawal)}` : ""})${f.other ? ` · 달러 외 코인 ${f.other}건은 제외` : ""}</span>`
+    ? `<span class="muted small">· 입출금 기록 자동 집계</span>`
     : `<span class="muted small">· 운영자가 직접 적은 값</span>`;
-  box.innerHTML = `<div>🏁 누적 입금 <b>${usd(seed)}</b> · 누적 출금 <b class="pos">${usd(withdrawn)}</b> ${src}</div>${total}`;
+  box.innerHTML = `<div>🏁 누적 입금 합계 <b>${usd(seed)}</b> · 누적 출금 합계 <b class="pos">${usd(withdrawn)}</b> ${src}</div>${split}${total}`;
 }
 
 async function loadFlows() {
