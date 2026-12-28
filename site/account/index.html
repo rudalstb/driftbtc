@@ -47,8 +47,16 @@
   .btc-chart-iv { display:inline-flex; gap:4px; }
   .btc-chart-iv button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:3px 9px; font:inherit; font-size:12px; cursor:pointer; }
   .btc-chart-iv button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); font-weight:700; }
-  #btc-chart { display:block; width:100%; height:300px; }
-  @media (max-width:720px) { #btc-chart { height:240px; } }
+  #btc-chart { display:block; width:100%; height:320px; touch-action:none; cursor:grab; }
+  #btc-chart.dragging { cursor:grabbing; }
+  @media (max-width:720px) { #btc-chart { height:260px; } }
+  .btc-chart-legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin:4px 0 2px; font-size:12px; }
+  .btc-chart-legend .lg { display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
+  .btc-chart-legend .sw { display:inline-block; width:16px; height:0; border-top:3px solid; border-radius:2px; }
+  .btc-chart-legend .sw.liq { border-top-style:dashed; border-top-width:2px; }
+  .btc-chart-tools { display:inline-flex; gap:4px; align-items:center; }
+  .btc-chart-tools button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:3px 9px; font:inherit; font-size:12px; cursor:pointer; }
+  .btc-chart-tools button:hover { color:var(--accent); border-color:var(--accent); }
   @media (max-width: 720px) {
     .account-quotes { gap: 6px; }
     .account-quote { padding: 8px 6px; }
@@ -100,10 +108,14 @@
         <div class="btc-chart-head">
           <div class="btc-chart-title">📈 BTC/USDT 차트<span class="now" id="btc-chart-now"></span></div>
           <div class="btc-chart-iv" id="btc-chart-iv" role="group" aria-label="차트 시간봉">
-            <button data-iv="15m" aria-pressed="false">15분</button><button data-iv="1h" aria-pressed="true">1시간</button><button data-iv="4h" aria-pressed="false">4시간</button><button data-iv="1d" aria-pressed="false">1일</button>
+            <button data-iv="1m" aria-pressed="false">1분</button><button data-iv="5m" aria-pressed="false">5분</button><button data-iv="15m" aria-pressed="false">15분</button><button data-iv="1h" aria-pressed="true">1시간</button><button data-iv="4h" aria-pressed="false">4시간</button><button data-iv="1d" aria-pressed="false">1일</button>
+          </div>
+          <div class="btc-chart-tools" role="group" aria-label="차트 확대 축소">
+            <button id="btc-zoom-out" title="축소 (캔들 더 많이)">−</button><button id="btc-zoom-in" title="확대 (캔들 더 적게)">＋</button><button id="btc-zoom-reset" title="처음으로">↺ 최신</button>
           </div>
         </div>
         <canvas id="btc-chart" aria-label="비트코인 캔들 차트"></canvas>
+        <div class="btc-chart-legend" id="btc-chart-legend"></div>
         <div class="muted small" id="btc-chart-note">바이낸스 현물 캔들 불러오는 중…</div>
       </div>
       <div class="combined-box" id="combined" hidden>
@@ -847,23 +859,30 @@ async function loadTrades() {
 
 
 // 📈 BTC 캔들 차트 — 바이낸스 공개 klines(키 불필요). 로그인 뒤 화면에서만 불러온다.
-// 포지션(비트겟+바이낸스) 중 BTC 종목이 있으면 진입가·청산가 라인을 같이 그린다.
+// 1분~1일봉, 휠/핀치 확대·축소, 드래그 이동. BTC 포지션은 거래소·방향별로 색을 나눠
+// 진입가(실선)·청산가(점선)에 ①②③ 라벨을 붙이고 아래 범례에도 같은 색으로 적는다.
 let btcIv = "1h", btcCandles = [], btcChartBusy = false, btcChartAt = 0, btcLivePrice = null, btcDrawQueued = false;
+let btcViewCount = 120, btcViewEnd = 0; // 보이는 캔들 수 / 끝에서 몇 개 뒤로 물러났는지(0=최신)
 const BTC_KLINE_HOSTS = ["https://api.binance.com", "https://data-api.binance.vision"];
+const BTC_POS_COLORS = ["#58a6ff", "#ff7bce", "#bc8cff", "#e3b341", "#39c5cf"];
+const BTC_POS_BADGES = ["①", "②", "③", "④", "⑤"];
+const btcRefreshMs = () => (btcIv === "1m" ? 10000 : btcIv === "5m" ? 15000 : 30000);
 
 async function loadBtcChart(force = false) {
   if (!token() || btcChartBusy) return;
-  if (!force && Date.now() - btcChartAt < 30000) return;
+  if (!force && Date.now() - btcChartAt < btcRefreshMs()) return;
   btcChartBusy = true;
+  const iv = btcIv;
   try {
     let rows = null;
     for (const host of BTC_KLINE_HOSTS) {
       try {
-        const r = await fetch(`${host}/api/v3/klines?symbol=BTCUSDT&interval=${btcIv}&limit=120`, { cache: "no-store" });
+        const r = await fetch(`${host}/api/v3/klines?symbol=BTCUSDT&interval=${iv}&limit=500`, { cache: "no-store" });
         if (r.ok) { rows = await r.json(); break; }
       } catch (e) {}
     }
     if (!Array.isArray(rows) || !rows.length) throw new Error("시세를 받지 못했어요");
+    if (iv !== btcIv) return; // 그 사이 시간봉이 바뀌었으면 버린다
     btcCandles = rows.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
     btcChartAt = Date.now();
     drawBtcChart();
@@ -873,9 +892,20 @@ async function loadBtcChart(force = false) {
   } finally { btcChartBusy = false; }
 }
 
+// BTC 포지션에 거래소 이름을 붙이고, 폴링마다 순서가 흔들리지 않게 정렬해서 색을 고정한다
 function btcPositions() {
-  const all = [...(lastMainPositions || []), ...((lastPosData && lastPosData.binance && lastPosData.binance.positions) || [])];
-  return all.filter((p) => /BTC/.test(String(p.symbol || "")) && p.entry);
+  const tag = (list, ex) => (list || []).filter((p) => /BTC/.test(String(p.symbol || "")) && p.entry).map((p) => ({ ...p, ex }));
+  const all = [...tag(lastMainPositions, "비트겟"), ...tag(lastPosData && lastPosData.binance && lastPosData.binance.positions, "바이낸스")];
+  all.sort((a, b) => a.ex.localeCompare(b.ex) || (a.side === b.side ? a.entry - b.entry : a.side === "long" ? -1 : 1) || String(a.margin_mode || "").localeCompare(String(b.margin_mode || "")));
+  return all.map((p, i) => ({ ...p, color: BTC_POS_COLORS[i % BTC_POS_COLORS.length], badge: BTC_POS_BADGES[i] || String(i + 1) }));
+}
+const btcPosName = (p) => `${p.badge} ${p.ex} ${p.side === "long" ? "롱" : "숏"}${p.size != null ? " " + p.size + " BTC" : ""}${p.leverage ? " · " + p.leverage + "x" : ""}${p.margin_mode ? " " + (p.margin_mode === "isolated" ? "격리" : p.margin_mode === "crossed" ? "교차" : "") : ""}`;
+
+function btcVisible() {
+  const total = btcCandles.length;
+  const count = Math.max(10, Math.min(btcViewCount, total));
+  const end = Math.max(count, Math.min(total - btcViewEnd, total));
+  return { list: btcCandles.slice(end - count, end), count, end, total, atLatest: end >= total };
 }
 
 function drawBtcChart() {
@@ -888,19 +918,21 @@ function drawBtcChart() {
   const ctx = cv.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  const candles = btcCandles.slice();
-  if (btcLivePrice) { const last = candles[candles.length - 1]; last.c = btcLivePrice; last.h = Math.max(last.h, btcLivePrice); last.l = Math.min(last.l, btcLivePrice); }
-  const now = candles[candles.length - 1].c;
+  const view = btcVisible();
+  const candles = view.list.map((c) => ({ ...c }));
+  const now = btcLivePrice || btcCandles[btcCandles.length - 1].c;
+  if (btcLivePrice && view.atLatest) { const last = candles[candles.length - 1]; last.c = btcLivePrice; last.h = Math.max(last.h, btcLivePrice); last.l = Math.min(last.l, btcLivePrice); }
   const poss = btcPositions();
   let lo = Math.min(...candles.map((c) => c.l)), hi = Math.max(...candles.map((c) => c.h));
-  for (const p of poss) { lo = Math.min(lo, p.entry); hi = Math.max(hi, p.entry); if (p.liq && Math.abs(p.liq / now - 1) < 0.12) { lo = Math.min(lo, p.liq); hi = Math.max(hi, p.liq); } }
-  const pad = (hi - lo) * 0.06 || hi * 0.01; lo -= pad; hi += pad;
+  // 진입·청산가가 보이는 구간에서 너무 멀면 축을 늘리지 않는다(범례에 가격과 '범위 밖'을 적음)
+  const span = hi - lo || hi * 0.01;
+  for (const p of poss) for (const v of [p.entry, p.liq]) if (v && v > lo - span * 0.6 && v < hi + span * 0.6) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const pad = (hi - lo) * 0.07 || hi * 0.01; lo -= pad; hi += pad;
   const axisW = W < 480 ? 62 : 76, plotW = W - axisW - 4, plotH = H - 22;
   const y = (v) => 6 + (hi - v) / (hi - lo) * (plotH - 12);
-  const step = plotW / candles.length, bw = Math.max(1, Math.min(9, step * 0.65));
-  const up = css("--up") || "#3fb950", down = css("--down") || "#f85149", muted = css("--muted") || "#8b949e", border = css("--border") || "#30363d", accent = css("--accent") || "#f7931a";
+  const step = plotW / candles.length, bw = Math.max(1, Math.min(14, step * 0.65));
+  const up = css("--up") || "#3fb950", down = css("--down") || "#f85149", muted = css("--muted") || "#8b949e", border = css("--border") || "#30363d", accent = css("--accent") || "#f7931a", bg = css("--bg") || "#0d1117";
   ctx.font = "11px -apple-system, 'Segoe UI', sans-serif"; ctx.textBaseline = "middle";
-  // 가로 눈금 4줄
   for (let i = 0; i <= 4; i++) {
     const v = lo + (hi - lo) * i / 4, yy = y(v);
     ctx.strokeStyle = border; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.globalAlpha = 1;
@@ -913,47 +945,132 @@ function drawBtcChart() {
     const top = y(Math.max(c.o, c.c)), hgt = Math.max(1, Math.abs(y(c.o) - y(c.c)));
     ctx.fillRect(x - bw / 2, top, bw, hgt);
   });
-  // 시간 눈금 (한국 시간)
   ctx.fillStyle = muted; ctx.textAlign = "center";
-  const fmt = (t) => new Date(t).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", ...(btcIv === "1d" ? { month: "numeric", day: "numeric" } : { day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) });
+  const fmt = (t) => new Date(t).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", ...(btcIv === "1d" ? { month: "numeric", day: "numeric" } : btcIv === "1m" || btcIv === "5m" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) });
   [0, Math.floor(candles.length / 2), candles.length - 1].forEach((i) => {
     const x = Math.max(34, Math.min(plotW - 34, step * i + step / 2));
     ctx.fillText(fmt(candles[i].t), x, H - 8);
   });
-  // 현재가 라인
-  const line = (v, col, label, dash) => {
-    if (v < lo || v > hi) return;
+  // 라인 + 라벨. 라벨이 겹치면 아래로 밀어 서로 가리지 않게 한다.
+  const labels = [];
+  const line = (v, col, label, dash, width) => {
+    if (!v || v < lo || v > hi) return false;
     const yy = y(v);
-    ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = col; ctx.textAlign = "left";
-    ctx.fillText(label, plotW + 6, yy - 8);
+    ctx.strokeStyle = col; ctx.lineWidth = width || 1; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+    if (label) labels.push({ yy, col, label });
+    return true;
   };
-  line(now, accent, Math.round(now).toLocaleString("en-US"), [4, 3]);
-  const notes = [];
+  line(now, accent, null, [4, 3]);
+  if (now >= lo && now <= hi) { ctx.fillStyle = accent; ctx.textAlign = "left"; ctx.font = "bold 11px -apple-system, 'Segoe UI', sans-serif"; ctx.fillText(Math.round(now).toLocaleString("en-US"), plotW + 6, y(now)); ctx.font = "11px -apple-system, 'Segoe UI', sans-serif"; }
+  const inRange = {};
   for (const p of poss) {
-    const side = p.side === "long" ? "롱" : "숏";
-    line(p.entry, "#58a6ff", "진입 " + Math.round(p.entry).toLocaleString("en-US"));
-    notes.push(`${side} 진입가 ${btcUsd(p.entry)}`);
-    if (p.liq) {
-      if (p.liq >= lo && p.liq <= hi) line(p.liq, down, "청산 " + Math.round(p.liq).toLocaleString("en-US"), [2, 2]);
-      notes.push(`청산가 ${btcUsd(p.liq)}${p.liq < lo || p.liq > hi ? " (차트 범위 밖)" : ""}`);
-    }
+    inRange[p.badge] = {
+      entry: line(p.entry, p.color, `${p.badge} ${p.ex} ${p.side === "long" ? "롱" : "숏"} 진입 ${Math.round(p.entry).toLocaleString("en-US")}`, [], 1.6),
+      liq: p.liq ? line(p.liq, p.color, `${p.badge} 청산 ${Math.round(p.liq).toLocaleString("en-US")}`, [5, 4], 1.2) : false,
+    };
   }
+  labels.sort((a, b) => a.yy - b.yy);
+  let lastY = -99;
+  for (const lb of labels) {
+    const yy = Math.max(9, Math.min(plotH - 4, Math.max(lb.yy, lastY + 15)));
+    lastY = yy;
+    ctx.font = "bold 11px -apple-system, 'Segoe UI', sans-serif";
+    const w = ctx.measureText(lb.label).width + 10;
+    ctx.globalAlpha = 0.85; ctx.fillStyle = bg; ctx.fillRect(2, yy - 8, w, 16); ctx.globalAlpha = 1;
+    ctx.strokeStyle = lb.col; ctx.strokeRect(2.5, yy - 7.5, w - 1, 15);
+    ctx.fillStyle = lb.col; ctx.textAlign = "left"; ctx.fillText(lb.label, 7, yy + 0.5);
+  }
+  ctx.font = "11px -apple-system, 'Segoe UI', sans-serif";
+  // 범례: 색 = 포지션, 실선 진입 / 점선 청산
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  $("btc-chart-legend").innerHTML = poss.length
+    ? poss.map((p) => `<span class="lg"><span class="sw" style="border-top-color:${p.color}"></span><b style="color:${p.color}">${esc(btcPosName(p))}</b> 진입 ${btcUsd(p.entry)}${inRange[p.badge] && !inRange[p.badge].entry ? " (범위 밖)" : ""}${p.liq ? ` <span class="sw liq" style="border-top-color:${p.color}"></span>청산 ${btcUsd(p.liq)}${inRange[p.badge] && !inRange[p.badge].liq ? " (범위 밖)" : ""}` : ""}</span>`).join("")
+    : `<span class="muted">BTC 포지션 없음</span>`;
   $("btc-chart-now").textContent = btcUsd(now);
-  $("btc-chart-note").textContent = `바이낸스 현물 · ${btcIv}봉 ${candles.length}개` + (notes.length ? " · 내 포지션 " + notes.join(" · ") : " · BTC 포지션 없음");
+  $("btc-chart-note").textContent = `바이낸스 현물 · ${btcIv}봉 ${view.count}개 표시${view.atLatest ? "" : " · 과거 구간 (↺ 최신으로 복귀)"} · 휠/핀치 확대·축소, 드래그 이동`;
 }
 function queueDrawBtcChart() {
   if (btcDrawQueued) return; btcDrawQueued = true;
   requestAnimationFrame(() => { btcDrawQueued = false; drawBtcChart(); });
 }
+function btcZoom(factor, anchorRatio = 0.5) {
+  if (!btcCandles.length) return;
+  const view = btcVisible();
+  const next = Math.max(15, Math.min(500, Math.round(view.count * factor)));
+  if (next === view.count) return;
+  // 커서/손가락 아래 지점이 최대한 같은 자리에 남게 끝 위치를 조정
+  const anchorIdx = view.end - view.count + anchorRatio * view.count;
+  let end = Math.round(anchorIdx + (1 - anchorRatio) * next);
+  end = Math.max(next, Math.min(btcCandles.length, end));
+  btcViewCount = next;
+  btcViewEnd = btcCandles.length - end;
+  queueDrawBtcChart();
+}
+function btcPan(deltaCandles) {
+  if (!btcCandles.length) return;
+  const maxEnd = Math.max(0, btcCandles.length - Math.min(btcViewCount, btcCandles.length));
+  btcViewEnd = Math.max(0, Math.min(maxEnd, btcViewEnd + deltaCandles));
+  queueDrawBtcChart();
+}
 document.querySelectorAll("#btc-chart-iv button").forEach((b) => b.addEventListener("click", () => {
   btcIv = b.dataset.iv;
   document.querySelectorAll("#btc-chart-iv button").forEach((x) => x.setAttribute("aria-pressed", x === b));
-  btcCandles = []; $("btc-chart-note").textContent = "불러오는 중…";
+  btcCandles = []; btcViewCount = 120; btcViewEnd = 0;
+  $("btc-chart-note").textContent = "불러오는 중…";
   loadBtcChart(true);
 }));
+$("btc-zoom-in").addEventListener("click", () => btcZoom(0.7, 1));
+$("btc-zoom-out").addEventListener("click", () => btcZoom(1.45, 1));
+$("btc-zoom-reset").addEventListener("click", () => { btcViewCount = 120; btcViewEnd = 0; queueDrawBtcChart(); });
+(() => {
+  const cv = $("btc-chart");
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect();
+    btcZoom(e.deltaY < 0 ? 0.85 : 1.18, Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+  }, { passive: false });
+  const pointers = new Map();
+  let dragX = null, dragMoved = 0, pinchDist = null;
+  cv.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cv.setPointerCapture(e.pointerId);
+    if (pointers.size === 1) { dragX = e.clientX; dragMoved = 0; cv.classList.add("dragging"); }
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); dragX = null; }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinchDist) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0 && Math.abs(d / pinchDist - 1) > 0.02) {
+        const r = cv.getBoundingClientRect();
+        btcZoom(pinchDist / d, Math.max(0, Math.min(1, ((a.x + b.x) / 2 - r.left) / r.width)));
+        pinchDist = d;
+      }
+      return;
+    }
+    if (dragX != null && btcCandles.length) {
+      const stepPx = cv.clientWidth / Math.max(10, Math.min(btcViewCount, btcCandles.length));
+      dragMoved += e.clientX - dragX;
+      const candlesMoved = Math.trunc(dragMoved / Math.max(1, stepPx));
+      if (candlesMoved) { btcPan(candlesMoved); dragMoved -= candlesMoved * stepPx; }
+      dragX = e.clientX;
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = null;
+    if (!pointers.size) { dragX = null; cv.classList.remove("dragging"); }
+    else if (pointers.size === 1) dragX = [...pointers.values()][0].x;
+  };
+  cv.addEventListener("pointerup", endPointer);
+  cv.addEventListener("pointercancel", endPointer);
+  cv.addEventListener("dblclick", () => { btcViewCount = 120; btcViewEnd = 0; queueDrawBtcChart(); });
+})();
 window.addEventListener("resize", queueDrawBtcChart);
-setInterval(() => { if (!document.hidden && token()) loadBtcChart(); }, 30000);
+setInterval(() => { if (!document.hidden && token()) loadBtcChart(); }, 5000);
 
 // ── 로그인 / 로그아웃
 function showLogin(msg = "") {
