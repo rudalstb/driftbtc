@@ -38,6 +38,17 @@
   .combined-box .combined-head { font-weight: 700; margin-bottom: 8px; }
   .combined-box .mp-stats { margin-bottom: 8px; }
   .combined-box .split { margin-top: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* 📈 BTC 캔들 차트 (비공개 페이지 전용) */
+  .btc-chart-box { border:1px solid var(--border); border-radius:10px; background:var(--bg); padding:10px 12px 6px; margin-bottom:12px; }
+  .btc-chart-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+  .btc-chart-title { font-weight:700; }
+  .btc-chart-title .now { color:var(--accent); font-variant-numeric:tabular-nums; margin-left:6px; }
+  .btc-chart-iv { display:inline-flex; gap:4px; }
+  .btc-chart-iv button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:3px 9px; font:inherit; font-size:12px; cursor:pointer; }
+  .btc-chart-iv button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); font-weight:700; }
+  #btc-chart { display:block; width:100%; height:300px; }
+  @media (max-width:720px) { #btc-chart { height:240px; } }
   @media (max-width: 720px) {
     .account-quotes { gap: 6px; }
     .account-quote { padding: 8px 6px; }
@@ -83,6 +94,17 @@
           <div class="account-quote-change" id="nas-current-change"></div>
           <div class="muted account-quote-status" id="nas-current-status">약 10~15분 지연</div>
         </div>
+      </div>
+
+      <div class="btc-chart-box">
+        <div class="btc-chart-head">
+          <div class="btc-chart-title">📈 BTC/USDT 차트<span class="now" id="btc-chart-now"></span></div>
+          <div class="btc-chart-iv" id="btc-chart-iv" role="group" aria-label="차트 시간봉">
+            <button data-iv="15m" aria-pressed="false">15분</button><button data-iv="1h" aria-pressed="true">1시간</button><button data-iv="4h" aria-pressed="false">4시간</button><button data-iv="1d" aria-pressed="false">1일</button>
+          </div>
+        </div>
+        <canvas id="btc-chart" aria-label="비트코인 캔들 차트"></canvas>
+        <div class="muted small" id="btc-chart-note">바이낸스 현물 캔들 불러오는 중…</div>
       </div>
       <div class="combined-box" id="combined" hidden>
         <div class="combined-head">🧮 계정 통합 <span class="muted small">비트겟 + 바이낸스 선물</span></div>
@@ -200,6 +222,7 @@ function paintCryptoQuote(symbol, price, change, statusText) {
   const priceEl = $(`${prefix}-current-price`);
   if (!priceEl) return;
   priceEl.textContent = btcUsd(price);
+  if (symbol === "BTCUSDT" && Number.isFinite(price)) { btcLivePrice = price; queueDrawBtcChart(); }
   $(`${prefix}-current-change`).innerHTML = Number.isFinite(change)
     ? `<span class="${change >= 0 ? "pos" : "neg"}">24시간 ${pct(change, 2)}</span>` : "";
   $(`${prefix}-current-status`).textContent = statusText;
@@ -529,6 +552,7 @@ function renderPositions(d) {
   lastMainPositions = (d.positions || []).filter((p) => p.source !== "copy");
 
   syncBitgetWs(lastMainPositions.map((p) => p.symbol).filter(Boolean));
+  loadBtcChart(); queueDrawBtcChart();
   paintLivePositions();
   renderBinance(d.binance);
 
@@ -820,6 +844,116 @@ async function loadTrades() {
   }
   renderClosedTradesIfChanged();
 }
+
+
+// 📈 BTC 캔들 차트 — 바이낸스 공개 klines(키 불필요). 로그인 뒤 화면에서만 불러온다.
+// 포지션(비트겟+바이낸스) 중 BTC 종목이 있으면 진입가·청산가 라인을 같이 그린다.
+let btcIv = "1h", btcCandles = [], btcChartBusy = false, btcChartAt = 0, btcLivePrice = null, btcDrawQueued = false;
+const BTC_KLINE_HOSTS = ["https://api.binance.com", "https://data-api.binance.vision"];
+
+async function loadBtcChart(force = false) {
+  if (!token() || btcChartBusy) return;
+  if (!force && Date.now() - btcChartAt < 30000) return;
+  btcChartBusy = true;
+  try {
+    let rows = null;
+    for (const host of BTC_KLINE_HOSTS) {
+      try {
+        const r = await fetch(`${host}/api/v3/klines?symbol=BTCUSDT&interval=${btcIv}&limit=120`, { cache: "no-store" });
+        if (r.ok) { rows = await r.json(); break; }
+      } catch (e) {}
+    }
+    if (!Array.isArray(rows) || !rows.length) throw new Error("시세를 받지 못했어요");
+    btcCandles = rows.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
+    btcChartAt = Date.now();
+    drawBtcChart();
+  } catch (e) {
+    const n = $("btc-chart-note");
+    if (n && !btcCandles.length) n.textContent = "차트를 불러오지 못했어요. 잠시 뒤 자동으로 다시 시도해요.";
+  } finally { btcChartBusy = false; }
+}
+
+function btcPositions() {
+  const all = [...(lastMainPositions || []), ...((lastPosData && lastPosData.binance && lastPosData.binance.positions) || [])];
+  return all.filter((p) => /BTC/.test(String(p.symbol || "")) && p.entry);
+}
+
+function drawBtcChart() {
+  const cv = $("btc-chart");
+  if (!cv || !btcCandles.length || $("view").hidden) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const candles = btcCandles.slice();
+  if (btcLivePrice) { const last = candles[candles.length - 1]; last.c = btcLivePrice; last.h = Math.max(last.h, btcLivePrice); last.l = Math.min(last.l, btcLivePrice); }
+  const now = candles[candles.length - 1].c;
+  const poss = btcPositions();
+  let lo = Math.min(...candles.map((c) => c.l)), hi = Math.max(...candles.map((c) => c.h));
+  for (const p of poss) { lo = Math.min(lo, p.entry); hi = Math.max(hi, p.entry); if (p.liq && Math.abs(p.liq / now - 1) < 0.12) { lo = Math.min(lo, p.liq); hi = Math.max(hi, p.liq); } }
+  const pad = (hi - lo) * 0.06 || hi * 0.01; lo -= pad; hi += pad;
+  const axisW = W < 480 ? 62 : 76, plotW = W - axisW - 4, plotH = H - 22;
+  const y = (v) => 6 + (hi - v) / (hi - lo) * (plotH - 12);
+  const step = plotW / candles.length, bw = Math.max(1, Math.min(9, step * 0.65));
+  const up = css("--up") || "#3fb950", down = css("--down") || "#f85149", muted = css("--muted") || "#8b949e", border = css("--border") || "#30363d", accent = css("--accent") || "#f7931a";
+  ctx.font = "11px -apple-system, 'Segoe UI', sans-serif"; ctx.textBaseline = "middle";
+  // 가로 눈금 4줄
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4, yy = y(v);
+    ctx.strokeStyle = border; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = muted; ctx.textAlign = "left"; ctx.fillText(Math.round(v).toLocaleString("en-US"), plotW + 6, yy);
+  }
+  candles.forEach((c, i) => {
+    const x = step * i + step / 2, col = c.c >= c.o ? up : down;
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(x, y(c.h)); ctx.lineTo(x, y(c.l)); ctx.stroke();
+    const top = y(Math.max(c.o, c.c)), hgt = Math.max(1, Math.abs(y(c.o) - y(c.c)));
+    ctx.fillRect(x - bw / 2, top, bw, hgt);
+  });
+  // 시간 눈금 (한국 시간)
+  ctx.fillStyle = muted; ctx.textAlign = "center";
+  const fmt = (t) => new Date(t).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", ...(btcIv === "1d" ? { month: "numeric", day: "numeric" } : { day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) });
+  [0, Math.floor(candles.length / 2), candles.length - 1].forEach((i) => {
+    const x = Math.max(34, Math.min(plotW - 34, step * i + step / 2));
+    ctx.fillText(fmt(candles[i].t), x, H - 8);
+  });
+  // 현재가 라인
+  const line = (v, col, label, dash) => {
+    if (v < lo || v > hi) return;
+    const yy = y(v);
+    ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.textAlign = "left";
+    ctx.fillText(label, plotW + 6, yy - 8);
+  };
+  line(now, accent, Math.round(now).toLocaleString("en-US"), [4, 3]);
+  const notes = [];
+  for (const p of poss) {
+    const side = p.side === "long" ? "롱" : "숏";
+    line(p.entry, "#58a6ff", "진입 " + Math.round(p.entry).toLocaleString("en-US"));
+    notes.push(`${side} 진입가 ${btcUsd(p.entry)}`);
+    if (p.liq) {
+      if (p.liq >= lo && p.liq <= hi) line(p.liq, down, "청산 " + Math.round(p.liq).toLocaleString("en-US"), [2, 2]);
+      notes.push(`청산가 ${btcUsd(p.liq)}${p.liq < lo || p.liq > hi ? " (차트 범위 밖)" : ""}`);
+    }
+  }
+  $("btc-chart-now").textContent = btcUsd(now);
+  $("btc-chart-note").textContent = `바이낸스 현물 · ${btcIv}봉 ${candles.length}개` + (notes.length ? " · 내 포지션 " + notes.join(" · ") : " · BTC 포지션 없음");
+}
+function queueDrawBtcChart() {
+  if (btcDrawQueued) return; btcDrawQueued = true;
+  requestAnimationFrame(() => { btcDrawQueued = false; drawBtcChart(); });
+}
+document.querySelectorAll("#btc-chart-iv button").forEach((b) => b.addEventListener("click", () => {
+  btcIv = b.dataset.iv;
+  document.querySelectorAll("#btc-chart-iv button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  btcCandles = []; $("btc-chart-note").textContent = "불러오는 중…";
+  loadBtcChart(true);
+}));
+window.addEventListener("resize", queueDrawBtcChart);
+setInterval(() => { if (!document.hidden && token()) loadBtcChart(); }, 30000);
 
 // ── 로그인 / 로그아웃
 function showLogin(msg = "") {
