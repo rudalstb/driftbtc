@@ -622,10 +622,12 @@ function renderSeed(bgEquity) {
   let split = "";
   if (auto) {
     const line = (name, x) => `<div class="muted small">${name} 입금 <b>${usd(x.deposits_usd)}</b> (${x.deposit_n}건) · 출금 <b class="pos">${usd(x.withdrawals_usd)}</b> (${x.withdrawal_n}건${x.last_withdrawal ? ` · 마지막 출금 ${d(x.last_withdrawal)}` : ""})${x.other ? ` · 달러 외 코인 ${x.other}건 제외` : ""}</div>`;
-    const bnNote = flowsData.binance_source === "futures-transfer"
+    const bnZero = f.by.binance.deposit_n + f.by.binance.withdrawal_n === 0 && flowsData.binance_debug
+      ? `<div class="muted small">바이낸스 지갑 원본 기록 입금 ${flowsData.binance_debug.dep_raw}건 · 출금 ${flowsData.binance_debug.wd_raw}건 (기준일 ${o.since || "전체"} 이후만 집계, 온체인 입출금만 잡혀요 — P2P·내부전송·페이 입금은 안 나와요)</div>` : "";
+    const bnNote = bnZero + (flowsData.binance_source === "futures-transfer"
       ? `<div class="muted small">바이낸스는 지갑 기록이 막혀 선물 이체 기록으로 집계했어${flowsData.binance_error ? ` (${flowsData.binance_error})` : ""}</div>`
       : flowsData.binance_error
-        ? `<div class="muted small">바이낸스 입출금 조회 실패 — 합계에 안 들어갔어 (${flowsData.binance_error})</div>` : "";
+        ? `<div class="muted small">바이낸스 입출금 조회 실패 — 합계에 안 들어갔어 (${flowsData.binance_error})</div>` : "");
     const errNote = (flowsData.errors || []).filter((e) => !e.startsWith("바이낸스")).map((e) => `<div class="muted small">${e}</div>`).join("");
     split = line("비트겟", f.by.bitget) + line("바이낸스", f.by.binance) + bnNote + errNote;
   }
