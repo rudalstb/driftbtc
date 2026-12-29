@@ -81,7 +81,7 @@
     <section class="card mypos" id="mypos">
       <div class="game-head">
         <h2>💼 실전 계좌 <span class="exp live-tag">● 실시간</span></h2>
-        <span class="muted small head-status"><span id="next-refresh">⏱ 5초 후 갱신</span><span class="sep">·</span><span id="mp-updated"></span></span>
+        <span class="muted small head-status"><span id="next-refresh">⏱ 30초 후 갱신</span><span class="sep">·</span><span id="mp-updated"></span></span>
       </div>
       <div class="account-quotes" aria-label="실시간 시세">
         <div class="account-quote">
@@ -169,7 +169,7 @@
       <button class="rk-clear" id="refresh">새로고침</button>
       <button class="rk-clear" id="logout">로그아웃</button>
     </div>
-    <p class="muted small">시세·포지션 손익은 실시간 웹소켓으로, 계좌 잔고·증거금·청산가는 5초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
+    <p class="muted small">시세·포지션 손익은 실시간 웹소켓으로, 계좌 잔고·증거금·청산가는 30초마다 자동으로 새로 받아요. 이 주소는 검색에 나오지 않고 사이트 어디에도 링크하지 않아요. 출입증은 이 브라우저에만 30일 저장돼요.</p>
   </div>
 </main>
 
@@ -213,8 +213,9 @@ const setToken = (t) => { try { t ? localStorage.setItem(KEY, t) : localStorage.
 
 let lastPosData = null, lastMainPositions = [], posUpdated = 0, posReceivedAt = 0, recentHistory = [], hist90 = [], archive = { since: null, trades: [] }, flowsData = null, histDays = 7, tradesLoaded = false, lastTradeSig = "", refreshError = "", historyExpiryTimer = 0;
 
-// ⏱ 자동 갱신 주기 — 계좌·증거금은 5초 폴링 유지, 시세·포지션 손익은 웹소켓으로 실시간 보간
-const POLL_MS = 5000;
+// ⏱ 자동 갱신 주기 — 계좌 스냅샷(잔고·증거금·청산가)은 30초마다 받고, 시세·포지션 손익은 웹소켓으로 실시간 보간
+// (5초마다 Vercel 함수를 부르던 것이 Vercel 한도(CDN 요청·Fluid Active CPU)를 거의 다 쓰는 주범이라 30초로 늘림)
+const POLL_MS = 30000;
 const NAS_POLL_MS = 120_000; // 나스닥 선물은 약 10분 지연 시세라 2분에 한 번이면 충분(Vercel 함수 호출을 줄인다)
 const TICK_MS = 1000;
 const LIVE_PAINT_MS = 200;
@@ -223,7 +224,7 @@ let flashUntil = 0;
 let pollBusy = false;          // 지금 새로 받는 중인가(중복 요청 방지)
 let nasLastFetch = 0;
 
-// 📡 바이낸스 현물 웹소켓(miniTicker): 연결 중엔 REST 폴링을 건너뛰고 끊기면 5초 폴링으로 대체
+// 📡 바이낸스 현물 웹소켓(miniTicker): 연결 중엔 REST 폴링을 건너뛰고 끊기면 갱신 주기(30초)마다 REST 로 대체
 let spotWs = null, spotWsOk = false, spotWsIdx = 0, spotWsRetry = 0, spotRetryTimer = null, spotLastTick = 0, spotConnectedAt = 0;
 
 // 📡 비트겟 선물 공개 웹소켓(ticker): 보유 중인 포지션 종목의 markPrice 를 실시간으로 받아 uPnL 계산
@@ -435,7 +436,7 @@ async function loadNasdaqQuote() {
   }
 }
 
-// ── 불러오기: 5초마다(화면이 보일 때만) 새로 받는다. 원래 탭과 같은 방식
+// ── 불러오기: 30초마다(화면이 보일 때만) 새로 받는다.
 async function load() {
   const t = token();
   if (!t) return showLogin();
@@ -537,7 +538,7 @@ function renderCombined(bgEquity, bgAvailable, bgUpnl) {
   }
 }
 
-// 청산 기록·월별·매매 해부는 기록이 바뀔 때만 다시 그려 5초 폴링 때마다 차트를 새로 만들지 않는다
+// 청산 기록·월별·매매 해부는 기록이 바뀔 때만 다시 그려 폴링 때마다 차트를 새로 만들지 않는다
 function tradeSig() {
   const list = mergedTrades();
   const trades = list.map((t) => [t.id, t.exchange, t.symbol, t.side, t.entry, t.exit, t.size, t.pnl, t.net, t.fees, t.opened, t.closed, t.lev]);
@@ -1154,7 +1155,7 @@ function paintCountdown() {
   el.textContent = left > 0 ? `⏱ ${left}초 후 갱신` : "⏱ 잠시 후 갱신";
 }
 
-// 갱신 한 번: 받는 동안 '갱신 중', 다 받으면 잠깐 '갱신됨' 뒤에 5초부터 다시 센다
+// 갱신 한 번: 받는 동안 '갱신 중', 다 받으면 잠깐 '갱신됨' 뒤에 30초부터 다시 센다
 async function refreshNow() {
   if (!token()) { showLogin(); return; }
   connectSpotWs();
@@ -1164,7 +1165,7 @@ async function refreshNow() {
   const el = $("next-refresh");
   if (el) { el.textContent = "⏱ 갱신 중…"; el.classList.remove("flash"); }
   const tasks = [load()];
-  // 바이낸스 웹소켓이 정상 수신 중이면 5초마다 REST 시세 요청을 생략한다
+  // 바이낸스 웹소켓이 정상 수신 중이면 갱신 때마다 REST 시세 요청을 생략한다
   const spotFresh = spotWsOk && spotLastTick > 0 && Date.now() - spotLastTick <= 10000;
   if (!spotFresh) {
     const spotActivity = spotLastTick || spotConnectedAt;

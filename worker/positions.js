@@ -14,7 +14,7 @@
 // 통합 계정(UTA, v3 API)과 기존 계정(Classic, v2 API)을 자동으로 구분한다.
 
 const HOST = "https://api.bitget.com";
-const CACHE_MS = 3000; // 방문자가 많아도 비트겟 호출은 3초에 한 번
+const CACHE_MS = 10000; // 방문자가 많아도 비트겟 호출은 10초에 한 번 (계좌 페이지는 30초 폴링)
 let cache = { at: 0, body: null };
 const HISTORY_CACHE_MS = 60000; // 90일 전체 기록은 1분에 한 번만 새로 받는다
 let historyCache = { at: 0, body: null };
